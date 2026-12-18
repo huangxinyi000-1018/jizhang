@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Money2Time 小账本</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script>window.react=window.React;window.addEventListener("error",function(e){var r=document.getElementById("root");if(r&&!r.firstChild){r.textContent="页面加载出错："+e.message}})</script>
+<script src="https://cdn.jsdelivr.net/npm/lucide-react@0.383.0/dist/umd/lucide-react.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js"></script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="小账本">
+<meta name="theme-color" content="#F6F1E6">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+:root{--bg:#F6F1E6;--card:#FFFCF5;--ink:#2D3A2A;--sub:#8B917D;--line:#ECE5D5;--acc:#6B8F5C;--tint:#E7EEDB;--field:#F0EADB;--sand:#F4EBD8;--exp:#B5654E;--inc:#4F7A47;--accfg:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#171B15;--card:#20261D;--ink:#EDF0E4;--sub:#9AA28C;--line:#2F3729;--acc:#8FB27F;--tint:#2B3626;--field:#2A3126;--sand:#2D2B22;--exp:#E39484;--inc:#9ACB8D;--accfg:#10150E}}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"SF Pro Display","Inter","PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+button{cursor:pointer}
+.bg-card{background:var(--card)}.bg-tint{background:var(--tint)}.bg-sand{background:var(--sand)}
+.card{background:var(--card);border-radius:24px;box-shadow:0 10px 30px -22px rgba(60,80,40,.45)}
+.inp{width:100%;background:var(--field);border-radius:14px;padding:.75rem .9rem;outline:none;border:1.5px solid transparent;color:var(--ink)}
+.inp:focus{border-color:var(--acc)}.inp::placeholder{color:var(--sub)}.inp:disabled{opacity:.5}
+.btn{display:block;width:100%;background:var(--acc);color:var(--accfg);border-radius:18px;padding:.95rem;font-weight:600;text-align:center}
+.btn:active{transform:scale(.99)}.btn.alt{background:var(--tint);color:var(--ink)}.btn:disabled{opacity:.45}
+.chip{display:inline-flex;align-items:center;gap:.3rem;background:var(--tint);color:var(--ink);border-radius:999px;padding:.4rem .8rem;font-size:.8rem;position:relative;white-space:nowrap}
+.chip.on{background:var(--acc);color:var(--accfg)}
+.ico{display:grid;place-items:center;width:40px;height:40px;border-radius:14px;background:var(--tint);color:var(--acc);flex-shrink:0}
+.ico.sel{background:var(--acc);color:var(--accfg)}.ico.danger{background:#f6e3df;color:var(--exp)}
+.sub{color:var(--sub)}.exp{color:var(--exp)}.inc{color:var(--inc)}
+.div>*+*{border-top:1px solid var(--line)}
+.seg{display:flex;background:var(--tint);border-radius:16px;padding:4px}.seg button{flex:1;padding:.45rem;border-radius:12px;font-size:.85rem;color:var(--sub)}.seg button.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.key{height:46px;border-radius:14px;background:var(--card);font-size:1.15rem;font-weight:500}.key:active{background:var(--tint)}
+select,input,textarea{color:var(--ink)}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const {useState,useEffect,useRef}=React,L=window.LucideReact||{},html=htm.bind(React.createElement);
+const CONFIGURED=true;
+// ====== 单人版：数据只存在你自己这台设备的浏览器里，不需要登录，也不会和别人共享 ======
+const STORE_KEY="xzb_solo_v1";
+const LOCAL=(()=>{const E=()=>({txns:{},people:{},goals:{}});let data=E(),subs={};
+  const load=s=>{try{return {...E(),...JSON.parse(s||"{}")}}catch(e){return E()}};
+  try{data=load(localStorage.getItem(STORE_KEY))}catch(e){}
+  const save=()=>{try{localStorage.setItem(STORE_KEY,JSON.stringify(data))}catch(e){throw new Error("这个浏览器存不了数据（可能是无痕模式，或空间已满）")}};
+  const emit=c=>(subs[c]||[]).forEach(f=>f());
+  const snap=c=>({docs:Object.keys(data[c]||{}).map(id=>({id,data:()=>data[c][id]})),metadata:{fromCache:false}});
+  window.addEventListener("storage",e=>{if(e.key===STORE_KEY){data=load(e.newValue);Object.keys(subs).forEach(emit)}});
+  return{
+    set:(c,id,o)=>{(data[c]=data[c]||{})[id]=o;save();emit(c)},
+    del:(c,id)=>{if(data[c])delete data[c][id];save();emit(c)},
+    sub:(c,cb)=>{const f=()=>cb(snap(c));(subs[c]=subs[c]||[]).push(f);f();return()=>{subs[c]=subs[c].filter(x=>x!==f)}},
+    dump:()=>JSON.stringify({app:"xzb-solo",v:1,data}),
+    restore:o=>{data={...E(),...o};save();Object.keys(subs).forEach(emit)}}})();
+const D_ADAPTER={
+  doc:p=>{const i=p.indexOf("/"),c=p.slice(0,i),id=p.slice(i+1);return{
+    set:async o=>{LOCAL.set(c,id,o)},
+    delete:async()=>{LOCAL.del(c,id)}}},
+  collection:c=>({onSnapshot:(cb,eb)=>LOCAL.sub(c,cb)})};
+const U_ADAPTER={id:async()=>"me",profiles:async()=>({})};
+let DB=null,UA=null;
+const Ic=({n,s=18})=>{const C=L[n]||L.Circle;return C?html`<${C} size=${s}/>`:html`<span style=${{display:"inline-block",width:s,height:s}}></span>`};
+const CAT={餐饮:["Utensils","#f97316"],买菜:["ShoppingCart","#16a34a"],交通:["Car","#0ea5e9"],购物:["ShoppingBag","#ec4899"],娱乐:["Film","#8b5cf6"],房租水电:["Home","#14b8a6"],医疗:["HeartPulse","#ef4444"],教育:["GraduationCap","#f59e0b"],礼物:["Gift","#d946ef"],其他:["Sparkles","#64748b"],薪水:["Wallet","#10b981"],奖金:["Wallet","#10b981"],转账:["ArrowLeftRight","#71717a"],未分类:["Tag","#94a3b8"],收入:["Wallet","#10b981"]};
+const EXPC=["餐饮","买菜","交通","购物","娱乐"],INCC=["薪水","奖金","收入"];
+const ACCG=[["电子钱包",["TNG eWallet","GrabPay","ShopeePay","Boost","MAE","BigPay","Setel"]],["银行",["Maybank","CIMB","Public Bank","RHB","Hong Leong","AmBank","Bank Islam","UOB","OCBC","HSBC","Standard Chartered","Alliance Bank","Affin Bank","BSN","Bank Rakyat","Citibank"]],["其他",["信用卡","Cash","其他"]]],ACC=ACCG.flatMap(g=>g[1]);
+const accOpts=()=>ACCG.map(([g,l])=>html`<optgroup key=${g} label=${g}>${l.map(a=>html`<option key=${a}>${a}</option>`)}</optgroup>`);
+const FIXED=[["房租 / 房贷","rent"],["水电煤 / 网络","util"],["车贷 / 油费 / 过路费","car"],["保险","ins"],["信用卡 / 贷款还款","loan"],["手机话费","phone"],["孝敬父母 / 家用","fam"],["订阅 / 会员","sub"],["其他必要开销","oth"]];
+const FXCAT={rent:"房租水电",util:"房租水电",car:"交通",ins:"其他",loan:"其他",phone:"其他",fam:"其他",sub:"娱乐",oth:"其他"};
+const hnum=x=>[...x].reduce((h,c)=>(h*31+c.charCodeAt(0))|0,7),hsh=x=>hnum(x).toString(36);
+const fxiOf=w=>w.fxi||[...FIXED.filter(([l,k])=>((w.fx||{})[k]||0)>0).map(([l,k])=>({id:k,n:l,a:+w.fx[k],cat:FXCAT[k],day:w.fxDay||1,acct:w.fxAcct||"Maybank"})),...(w.rec||[]).map(r=>({id:"rc:"+hsh(r.n),n:r.n,a:r.a,cat:"其他",day:r.d||1,acct:r.c||"Maybank"}))];
+const fixedOf=u=>fxiOf(u).reduce((s,x)=>s+(+x.a||0),0)||(u.fixed||0);
+const pad=n=>String(n).padStart(2,"0"),iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const DEF={dn:"",catIc:{},hideCats:[],cats:[],fxDay:1,fxAcct:"Maybank",autoFx:true,hideAcc:[],salary:0,fixed:0,fx:{},deduct:true,days:5,hours:8,budget:0,payday:25,autoSal:true,salAcct:"Maybank",myAcc:["TNG eWallet","Maybank","CIMB","Public Bank","GrabPay","Cash"],bal:{},rec:[]};
+const money=n=>"RM "+n.toLocaleString("en-MY",{minimumFractionDigits:2,maximumFractionDigits:2});
+const rate=u=>{const hrs=u.days*52/12*u.hours,h=Math.max(u.salary-(u.deduct?fixedOf(u):0),0)/(hrs||1);return{h,m:h/60}};
+const mins=(a,u)=>{const r=rate(u);return r.m?a/r.m:0};
+const short=m=>{m=Math.round(m);const h=Math.floor(m/60);return h?`${h}h ${m%60}m`:`${m}m`};
+const long=(m,u)=>{m=Math.round(m);const dm=u.hours*60,d=Math.floor(m/dm),r=m%dm;return (d?d+"天 ":"")+Math.floor(r/60)+"小时 "+(r%60)+"分钟"};
+const calc=e=>(e.match(/[+-]?\d*\.?\d*/g)||[]).reduce((s,x)=>s+(parseFloat(x)||0),0);
+const inR=(s,p,a)=>{const d=new Date(s);if(p==="day")return d.toDateString()===a.toDateString();if(p==="year")return d.getFullYear()===a.getFullYear();if(p==="month")return d.getFullYear()===a.getFullYear()&&d.getMonth()===a.getMonth();const w=new Date(a);w.setDate(a.getDate()-((a.getDay()+6)%7));w.setHours(0,0,0,0);const e=new Date(w);e.setDate(w.getDate()+7);return d>=w&&d<e};
+const shiftA=(a,p,n)=>{const d=new Date(a);if(p==="day")d.setDate(d.getDate()+n);else if(p==="week")d.setDate(d.getDate()+7*n);else if(p==="month"){d.setDate(1);d.setMonth(d.getMonth()+n)}else d.setFullYear(d.getFullYear()+n);return d};
+const lab=(a,p)=>{if(p==="day")return `${a.getMonth()+1} 月 ${a.getDate()} 日`;if(p==="year")return a.getFullYear()+" 年";if(p==="month")return `${a.getFullYear()} 年 ${a.getMonth()+1} 月`;const w=new Date(a);w.setDate(a.getDate()-((a.getDay()+6)%7));const e=new Date(w);e.setDate(w.getDate()+6);return `${w.getMonth()+1}/${w.getDate()} – ${e.getMonth()+1}/${e.getDate()}`};
+const CARD="card p-4";
+const BTN="btn";
+const INP="inp";
+const PILL="text-[11px] leading-5 px-2 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500";
+
+const KW=[["交通",/shell|petronas|petron\b|caltex|bhp|toll|plaza|parking|rapid|\bmrt\b|\blrt\b|ktm|grab ?(car|ride)|setel|加油|油费|停车|过路费|车费|地铁|巴士|打车/i],["餐饮",/restaurant|restoran|cafe|kopitiam|mamak|mcdonald|kfc|starbucks|secret recipe|grabfood|foodpanda|nasi|bakery|coffee|\btea\b|sushi|bistro|dining|\bfood\b|makan|tealive|chagee|zus|早餐|午餐|晚餐|宵夜|奶茶|咖啡|吃饭|饭|面|外卖|饮料/i],["买菜",/grocer|lotus|aeon|tesco|giant|mydin|speedmart|99 ?speed|econsave|supermarket|hypermarket|farm fresh|\bmart\b|买菜|菜市场|超市|杂货/i],["购物",/shopee|lazada|zalora|uniqlo|h&m|mr\.? ?diy|daiso|ikea|\bmall\b|boutique|购物|衣服|鞋|网购/i],["娱乐",/tgv|gsc|cinema|netflix|spotify|disney|steam|\bgame\b|karaoke|theme park|电影|游戏|唱歌|旅游|订阅/i],["房租水电",/tnb|tenaga|syabas|air selangor|indah water|unifi|maxis|celcom|\bdigi\b|time dotcom|telekom|\brent\b|sewa|astro|bill payment|房租|水费|电费|网费|话费|水电/i],["医疗",/pharmacy|guardian|watsons|clinic|klinik|hospital|caring|medic|dental|farmasi|看病|药|医院|诊所|牙医/i],["教育",/popular|\bmph\b|bookstore|school|sekolah|tuition|course|university|college|kolej|学费|课程|书|补习/i],["礼物",/gift|florist|pandora|hadiah|礼物|花/i]];
+const PMK=[["TNG eWallet",/touch ?'?n ?go|\btng\b/i],["GrabPay",/grabpay|\bgrab\b/i],["ShopeePay",/shopeepay|shopee ?pay/i],["Boost",/\bboost\b/i],["MAE",/\bmae\b/i],["Maybank",/maybank|maybank2u/i],["CIMB",/cimb/i],["Public Bank",/public ?bank|\bpbe\b/i],["RHB",/\brhb\b/i],["Hong Leong",/hong ?leong|\bhlb\b/i],["AmBank",/ambank/i],["Bank Islam",/bank ?islam/i],["UOB",/\buob\b/i],["OCBC",/ocbc/i]];
+const MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+const WDN={"一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"日":0,"天":0,mon:1,tue:2,wed:3,thu:4,fri:5,sat:6,sun:0};
+const wdOf=l=>{let m=l.match(/(?:星期|周|礼拜)\s*([一二三四五六日天])/);if(m)return WDN[m[1]];m=l.match(/\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\b/i);return m?WDN[m[1].toLowerCase()]:null};
+const ymd=(y,mo,d)=>mo>=1&&mo<=12&&d>=1&&d<=31?`${y}-${pad(mo)}-${pad(d)}`:null;
+const MONRE="jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec";
+function dOf(l,yr){const Y=yr||new Date().getFullYear();let m;
+  if(m=l.match(/(20\d{2})\s*[-\/.年]\s*(\d{1,2})\s*[-\/.月]\s*(\d{1,2})/))return ymd(+m[1],+m[2],+m[3]);
+  if(m=l.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4}|\d{2})\b/)){let y=+m[3];if(y<100)y+=2000;return ymd(y,+m[2],+m[1])}
+  if(m=l.match(new RegExp("\\b(\\d{1,2})\\s+("+MONRE+")[a-z]*\\.?,?\\s*(\\d{4})?\\b","i")))return ymd(m[3]?+m[3]:Y,MON[m[2].toLowerCase()],+m[1]);
+  if(m=l.match(new RegExp("\\b("+MONRE+")[a-z]*\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s*(\\d{4})?\\b","i")))return ymd(m[3]?+m[3]:Y,MON[m[1].toLowerCase()],+m[2]);
+  if(m=l.match(/(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?/))return ymd(m[1]?+m[1]:Y,+m[2],+m[3]);
+  if(m=l.match(/\b(\d{1,2})[.\/](\d{1,2})\b/)){const w=wdOf(l);if(w!=null)for(const [mo,d] of [[+m[1],+m[2]],[+m[2],+m[1]]]){const dt=new Date(Y,mo-1,d);if(dt.getMonth()===mo-1&&dt.getDay()===w)return ymd(Y,mo,d)}}
+  if(/yesterday|昨天|昨日|semalam|kelmarin/i.test(l)){const d=new Date();d.setDate(d.getDate()-1);return ymd(d.getFullYear(),d.getMonth()+1,d.getDate())}
+  if(/\btoday\b|今天|今日|hari ini/i.test(l)){const d=new Date();return ymd(d.getFullYear(),d.getMonth()+1,d.getDate())}
+  return null}
+const tOf=l=>{const m=l.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])?\.?m?\.?/i);if(!m)return null;let h=+m[1];const ap=m[3]&&m[3].toLowerCase();if(ap==="p"&&h<12)h+=12;if(ap==="a"&&h===12)h=0;return h<24&&+m[2]<60?pad(h)+":"+m[2]:null};
+const dtOf=(l,yr)=>({d:dOf(l,yr),t:tOf(l)});
+const yrOf=t=>{const m=t.match(/(20\d{2})\s*[年\-\/.]/);return m?+m[1]:null};
+function parseShot(t){
+  const lines=t.split("\n").map(x=>x.trim()).filter(Boolean),g={},yr=yrOf(t);
+  let best=null;
+  lines.forEach(l=>{const re=/(-|\+)?\s*(?:RM|R\s?M)\s?([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{2})|[0-9]+\.[0-9]{2})/gi;let q;while((q=re.exec(l))){let sc=0;if(/total|amount|paid|payment|sent|transfer|reload|received|jumlah|支付|付款|金额|转账|收到/i.test(l))sc+=2;if(/balance|baki|fee|cashback|余额/i.test(l))sc-=3;if(q[1])sc+=1;if(!best||sc>best.sc)best={sc,v:parseFloat(q[2].replace(/,/g,"")),sign:q[1]}}});
+  if(best)g.amt=best.v;
+  g.type=(best&&best.sign==="+")||/received|money in|incoming|credited|refund|salary|gaji|收到|收款|退款|已收/i.test(t)?"inc":"exp";
+  const mm=t.match(/(?:\b(?:paid to|transfer(?:red)? to|payment to|merchant|recipient|payee|to)\b|向|转账给|付款给|商家|收款方)\s*[:：\-]?\s*\n?\s*([A-Za-z0-9&'.*\- \u4e00-\u9fff]{3,40})/i);
+  g.mer=mm?mm[1].trim():(lines.find(l=>/[A-Za-z]{4,}/.test(l)&&!/rm\s?\d|transaction|successful|details|reference|status|date|touch|ewallet|bank/i.test(l))||"").slice(0,40);
+  const di=lines.findIndex(l=>dOf(l,yr));
+  if(di>=0)g.date=dOf(lines[di],yr)+"T"+(tOf(lines[di])||tOf(lines[di+1]||"")||"12:00");
+  const pk=PMK.find(x=>x[1].test(t));if(pk)g.pm=pk[0];
+  const kc=KW.find(x=>x[1].test((g.mer||"")+" "+t));g.cat=g.type==="inc"?"收入":(kc?kc[0]:"");
+  return g}
+async function prep(f){const bmp=await createImageBitmap(f),sc=Math.min(6,Math.max(1,1400/bmp.width)),c=document.createElement("canvas");c.width=Math.round(bmp.width*sc);c.height=Math.round(bmp.height*sc);const g=c.getContext("2d");g.drawImage(bmp,0,0,c.width,c.height);const im=g.getImageData(0,0,c.width,c.height),d=im.data;let sum=0;
+  for(let i=0;i<d.length;i+=4){const y=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];d[i]=d[i+1]=d[i+2]=y;sum+=y}
+  const inv=sum/(d.length/4)<115;for(let i=0;i<d.length;i+=4){let y=inv?255-d[i]:d[i];y=Math.max(0,Math.min(255,(y-70)*1.5+70));d[i]=d[i+1]=d[i+2]=y}
+  g.putImageData(im,0,0);return new Promise(r=>c.toBlob(r,"image/png"))}
+async function ocr(f,onP){let img=f;try{img=await prep(f)}catch(e){}
+  const w=await Tesseract.createWorker(["eng","chi_sim"],1,{logger:m=>{if(m.status==="recognizing text")onP(Math.round(m.progress*100))}});
+  try{await w.setParameters({tessedit_pageseg_mode:"6",preserve_interword_spaces:"1"});const r=await w.recognize(img);return r.data.text}finally{await w.terminate()}}
+function parseMulti(t){
+  const lines=t.split("\n").map(x=>x.trim()).filter(Boolean),yr=yrOf(t);
+  const A1=/([-+–])?\s*(?:RM|R\s?M)\s?([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{2})|[0-9]+\.[0-9]{2})/i,A2=/(?:^|\s)([-+–])?\s*(?:[¥￥$]\s*)?([0-9]{1,3}(?:,[0-9]{3})*\.[0-9]{2})\s*(CR|DR)?\s*$/i;
+  const HEAD=/结余|余额|合计|总计|小计|balance|total|available|baki/i,INCW=/收到|收款|退款|返现|received|refund|cashback|money in|credited|\bcr\b|salary|gaji/i;
+  const okName=n=>/[A-Za-z]{2,}|[\u4e00-\u9fff]/.test(n);
+  const clean=(l,m)=>l.replace(m[0]," ").replace(/20\d{2}\s*[-\/.年]\s*\d{1,2}\s*[-\/.月]\s*\d{1,2}\s*日?/g," ").replace(/\b\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}\b/g," ").replace(new RegExp("\\b\\d{1,2}\\s+("+MONRE+")[a-z]*\\.?,?\\s*(\\d{4})?","ig")," ").replace(/\d{1,2}:\d{2}(?::\d{2})?\s*([ap]\.?m\.?)?/ig," ").replace(/[|•·>¥￥]/g," ").replace(/^[^A-Za-z\u4e00-\u9fff]+/,"").replace(/[^A-Za-z0-9\u4e00-\u9fff)\]]+$/,"").replace(/\s+/g," ").trim();
+  const notif=b=>{const m=b.match(/(?:向|paid to|payment to|transfer(?:red)? to)\s*([\s\S]{3,70}?)\s*(?:支付|付款|RM\s?\d|的款项)/i);return m?m[1].replace(/\s+/g," ").trim():""};
+  const info=lines.map((l,i)=>{const dt=dtOf(l,yr);let m=l.match(A1)||l.match(A2);if(m&&dt.d&&!A1.test(l)&&!/[¥￥]/.test(l))m=null;if(m&&HEAD.test(l))m=null;return{l,i,dt,m}});
+  const txs=info.filter(o=>o.m),stamps=info.filter(o=>o.dt.d&&o.dt.t&&!o.m),out=[];
+  const kc=n=>{const k=KW.find(x=>x[1].test(n));return k?k[0]:""},val=m=>parseFloat(m[2].replace(/,/g,""));
+  const push=(n,a,inc,d,tm,i)=>out.push({n:n.slice(0,40),a:String(a),t:inc?"inc":"exp",c:inc?"收入":kc(n),d:d||null,tm:tm||null,_i:i});
+  if(stamps.length>=2&&stamps.length>=txs.length*0.4){
+    let from=0;
+    stamps.forEach(s=>{const blk=info.filter(o=>o.i>=from&&o.i<s.i),bt=blk.map(o=>o.l).join("\n"),seen={};
+      blk.filter(o=>o.m).forEach(o=>{const a=val(o.m);if(seen[a])return;seen[a]=1;const n=notif(bt)||clean(o.l,o.m);push(okName(n)?n:"",a,INCW.test(bt),s.dt.d,s.dt.t,o.i)});from=s.i+1});
+  }else{
+    let cur=null,prev="";
+    info.forEach(o=>{if(o.dt.d&&!o.m)cur=o.dt.d;
+      if(o.m){const a=val(o.m),last=out[out.length-1];let n=clean(o.l,o.m);if(!okName(n))n=prev;const inc=o.m[1]==="+"||(o.m[3]&&/cr/i.test(o.m[3]))||INCW.test(o.l+" "+n);
+        if(last&&parseFloat(last.a)===a&&o.i-last._i<=2){if(!last.n&&okName(n))last.n=n.slice(0,40)}
+        else push(okName(n)?n:"",a,inc,o.dt.d||cur,o.dt.t,o.i);prev=""}
+      else if(!o.dt.d&&okName(o.l)&&!HEAD.test(o.l))prev=o.l});
+  }
+  out.forEach(x=>{delete x._i});return out}
+
+const ICONS=["Utensils","Coffee","ShoppingCart","ShoppingBag","Car","Fuel","Bus","Plane","Film","Gamepad2","Music","Home","Zap","Wifi","Smartphone","HeartPulse","Pill","GraduationCap","BookOpen","Gift","PawPrint","Baby","Shirt","Dumbbell","Scissors","Wrench","Briefcase","PiggyBank","Landmark","Sparkles"];
+function parseReceipt(t){
+  const lines=t.split("\n").map(x=>x.trim()).filter(Boolean),items=[];let total=null,shop="";
+  const num=x=>parseFloat(x.replace(/,/g,"")),P=/(-?\d{1,4}(?:,\d{3})*\.\d{2})\s*[A-Za-z]?\s*$/;
+  const SKIP=/\bsub ?total\b|\btotal\b|service|\bsst\b|\bgst\b|\btax\b|cukai|round|\bchange\b|\bcash\b|visa|master ?card|\bcard\b|amount|balance|payment|discount|voucher|\bpaid\b|tender|invoice|receipt|\bbill\b|\btable\b|\bpax\b|guest|server|cashier|\border\b|\bdate\b|\btime\b|\bqty\b|thank|\btel\b|\bphone\b|\bref\b|promo|points|e-?wallet|\btng\b|grabpay|\bqr\b|小计|合计|总计|税|服务费|找零|现金|折扣|优惠|金额|付款|订单|桌号|谢谢/i;
+  lines.forEach((l,i)=>{const m=l.match(P);
+    if(m&&/grand ?total|\btotal\b|amount due|jumlah|net total|total payable|总计|合计|应付/i.test(l)&&!/sub ?total|小计/i.test(l)){total=num(m[1]);return}
+    if(!shop&&i<6&&!m&&/[A-Za-z]{4,}/.test(l)&&!SKIP.test(l))shop=l.slice(0,30);
+    if(m&&!SKIP.test(l)&&num(m[1])>0){const n=l.replace(P,"").replace(/^\s*\d+\s*[xX]?\s+(?=\D)/,"").replace(/[|•·]/g," ").replace(/\s+/g," ").trim();if(n.length>=2)items.push({n:n.slice(0,40),p:num(m[1]),who:[]})}});
+  const sv=t.match(/service\s*(?:charge)?\s*\(?\s*(\d+(?:\.\d+)?)\s*%/i),tx=t.match(/(?:sst|gst|tax)\s*\(?\s*(\d+(?:\.\d+)?)\s*%/i),pm=t.match(/buy\s*(\d+)\s*free\s*(\d+)/i)||t.match(/买\s*(\d+)\s*送\s*(\d+)/);
+  return{items,total,shop,svc:sv?+sv[1]:null,tax:tx?+tx[1]:null,promoBuy:pm?+pm[1]:null,promoFree:pm?+pm[2]:null}}
+
+const r2=v=>Math.round(v*100)/100;
+function calcSplit(items,people,promo,totalStr){
+  const rows=items.map((x,i)=>{const a=parseFloat(x.p)||0;let ws=x.who.filter(q=>people.includes(q));if(!ws.length)ws=people;return{i,a,ws}}).filter(x=>x.a>0);
+  const sum=rows.reduce((s,x)=>s+x.a,0),sub={};people.forEach(p=>{sub[p]=0});rows.forEach(x=>x.ws.forEach(w=>{sub[w]+=x.a/x.ws.length}));
+  let free=[],D=0;
+  if(promo.on){if(promo.type==="amt")D=Math.min(parseFloat(promo.val)||0,sum);else if(promo.type==="pct")D=sum*Math.min(Math.max(parseFloat(promo.val)||0,0),100)/100;
+    else{const bn=parseInt(promo.buy)||0,fr=parseInt(promo.free)||0;if(bn>0&&fr>0){free=rows.slice().sort((a,b)=>a.a-b.a).slice(0,Math.floor(rows.length/(bn+fr))*fr);D=free.reduce((s,x)=>s+x.a,0)}}}
+  const net={...sub};
+  if(D>0){
+    if(promo.mode==="owner"&&promo.type==="free")free.forEach(x=>x.ws.forEach(w=>{net[w]-=x.a/x.ws.length}));
+    else if(promo.mode==="prop")people.forEach(p=>{net[p]=sub[p]*(sum-D)/sum});
+    else{const d=D/people.length;people.forEach(p=>{net[p]=Math.max(0,sub[p]-d)});const ns=people.reduce((s,p)=>s+net[p],0);if(ns>0)people.forEach(p=>{net[p]*=(sum-D)/ns})}}
+  const nsum=people.reduce((s,p)=>s+net[p],0),tot=parseFloat(totalStr)>0?parseFloat(totalStr):nsum,f=nsum>0?tot/nsum:1,out={};
+  people.forEach(p=>{out[p]=r2(net[p]*f)});
+  const diff=r2(tot-people.reduce((s,p)=>s+out[p],0));if(nsum>0&&diff!==0&&Math.abs(diff)<0.1){const big=people.slice().sort((a,b)=>out[b]-out[a])[0];out[big]=r2(out[big]+diff)}
+  return{out,sum,D,free,nsum,tot,f}}
+
+const dlab=d=>{const dd=d.slice(0,10),t=iso(new Date()).slice(0,10),y=new Date();y.setDate(y.getDate()-1);const day=dd===t?"今天":dd===iso(y).slice(0,10)?"昨天":`${+dd.slice(5,7)}月${+dd.slice(8,10)}日`;return d.length>10?day+" "+d.slice(11,16):day};
+const PAL=["#6B8F5C","#A9C294","#C9A24B","#B5654E","#8E7F6A","#4F7A47","#D8C9A3","#7D9AA6","#9C6B7A","#B0B58A"];
+const AI=a=>ACCG[0][1].includes(a)?"Smartphone":ACCG[1][1].includes(a)?"Landmark":a==="信用卡"?"CreditCard":"Banknote";
+function Page({title,onBack,right,children}){return html`<div style=${{paddingBottom:"8rem"}}><div className="sticky top-0 z-30 flex items-center gap-2 px-3 py-3" style=${{background:"color-mix(in srgb,var(--bg) 92%,transparent)",backdropFilter:"blur(8px)"}}><button onClick=${onBack} className="w-10 h-10 grid place-items-center rounded-full bg-card" aria-label="返回"><${Ic} n="ChevronLeft"/></button><div className="flex-1 text-center font-semibold">${title}</div><div style=${{minWidth:"2.5rem"}} className="flex justify-end">${right||null}</div></div><div className="px-4 space-y-4">${children}</div></div>`}
+const Lr=({ic,t,s,r,on,danger})=>html`<button onClick=${on} className="w-full flex items-center gap-3 py-3.5 text-left"><span className=${"ico "+(danger?"danger":"")}><${Ic} n=${ic} s=${18}/></span><span className="flex-1 min-w-0"><span className="block">${t}</span>${s?html`<span className="block text-xs sub">${s}</span>`:null}</span>${r?html`<span className="sub text-sm">${r}</span>`:null}<span className="sub"><${Ic} n="ChevronRight" s=${16}/></span></button>`;
+const Pick=({label,value,onChange,children})=>html`<label className="chip">${label}<${Ic} n="ChevronDown" s=${12}/><select value=${value} onChange=${e=>onChange(e.target.value)} className="absolute inset-0 w-full opacity-0 cursor-pointer">${children}</select></label>`;
+const PickD=({label,value,onChange,type})=>html`<label className="chip">${label}<${Ic} n="ChevronDown" s=${12}/><input type=${type||"datetime-local"} value=${value} onChange=${e=>onChange(e.target.value)} className="absolute inset-0 w-full opacity-0 cursor-pointer"/></label>`;
+function NewCatForm({taken,onAdd}){const [n,setN]=useState(""),[ic,setIc]=useState("Sparkles");
+  return html`<div className="space-y-4"><div className="card p-4 space-y-2"><div className="text-sm sub">名称</div><input className="inp" placeholder="比如：宠物、房租" value=${n} onChange=${e=>setN(e.target.value)}/></div>
+    <div className="card p-4"><div className="text-sm sub mb-2">选一个图标</div><div className="grid grid-cols-6 gap-2">${ICONS.map(x=>html`<button key=${x} onClick=${()=>setIc(x)} className=${"ico "+(ic===x?"sel":"")} style=${{width:"100%",height:"46px"}}><${Ic} n=${x} s=${20}/></button>`)}</div></div>
+    <button className="btn" onClick=${()=>{const v=n.trim().slice(0,10);if(v&&!taken.includes(v))onAdd(v,ic)}}>添加类别</button></div>`}
+function CatTile({c,active,edit,onPick,onDel,onLong}){
+  const g=CAT[c]||CAT.未分类,tm=useRef(null),fired=useRef(false);
+  const start=()=>{fired.current=false;tm.current=setTimeout(()=>{fired.current=true;onLong()},600)},stop=()=>clearTimeout(tm.current);
+  return html`<button onPointerDown=${start} onPointerUp=${stop} onPointerLeave=${stop} onPointerCancel=${stop} onContextMenu=${ev=>{ev.preventDefault();onLong()}} onClick=${()=>{if(fired.current){fired.current=false;return}edit?onDel(c):onPick(c)}} className=${"relative flex flex-col items-center gap-1 py-2 rounded-2xl text-[11px] select-none "+(active&&!edit?"bg-tint":"")}>
+    <span className=${"ico "+(active&&!edit?"sel":"")}><${Ic} n=${g[0]} s=${20}/></span>${c}
+    ${edit?html`<span className="absolute -top-1 -right-1 w-5 h-5 rounded-full grid place-items-center text-xs" style=${{background:"var(--exp)",color:"#fff"}}>×</span>`:null}</button>`}
+
+function TxnPage({t,me,users,onBack,onUpdate,onEdit,onDelete}){
+  const [c,setC]=useState(""),[cf,setCf]=useState(false);
+  if(!t)return html`<${Page} title="账单详情" onBack=${onBack}><div className="sub text-center py-16">这笔账不存在了</div><//>`;
+  const ow=users[t.owner]||{name:"?",salary:0,hours:8,days:5,fixed:0},hid=t.surprise&&t.owner!==me,r=rate(ow),liked=t.likes.includes(me),g=CAT[t.cat]||CAT.未分类;
+  const nmOf=k=>(users[k]||{name:"?"}).name;
+  return html`<${Page} title="账单详情" onBack=${onBack}>
+    <div className="card p-6 text-center"><span className="ico mx-auto" style=${{width:"56px",height:"56px"}}><${Ic} n=${hid?"Gift":(t.type==="tr"?"ArrowLeftRight":g[0])} s=${26}/></span>
+      <div className="mt-3 font-medium">${hid?"神秘惊喜支出 🎁":t.mer}</div>
+      <div className=${"text-4xl font-semibold mt-1 "+(t.type==="inc"?"inc":"")}>${hid?"RM ••••":(t.type==="inc"?"+":t.type==="exp"?"-":"")+money(t.amt)}</div>
+      </div>
+    ${hid?html`<div className="card p-4 text-sm sub">${ow.name} 设置了惊喜防剧透。揭晓前，金额、工时、商户和小票都看不到，你仍可以点赞或留言。</div>`:html`
+    ${t.type!=="tr"?html`<div className="card p-4"><div className="flex items-center gap-2 font-medium"><${Ic} n="Clock" s=${16}/> 工时 ${short(mins(t.amt,ow))}</div><div className="text-xs sub mt-1">${money(t.amt)} ÷ ${money(r.h)}/小时（${ow.name} 的时薪，约 ${money(r.m)}/分钟）</div></div>`:null}
+    <div className="card px-4 div text-sm">${[["时间",t.date.replace("T"," ")],["账户",t.type==="tr"?t.mer:t.acct],["类别",t.cat],...(t.fc?[["原价",t.fc+" "+(+t.fa).toFixed(2)+"（汇率 "+t.fr+"）"]]:[]),["备注",t.note||"—"]].map(([k,v])=>html`<div key=${k} className="flex justify-between py-3"><span className="sub">${k}</span><span>${v}</span></div>`)}</div>
+    ${t.img?html`<img src=${t.img} className="rounded-3xl w-full max-h-80 object-contain bg-card"/>`:t.rc?html`<div className="card p-4 font-mono text-xs sub space-y-1"><div className="text-center font-bold">RECEIPT · ${t.mer}</div><div>${t.date.slice(0,10)}</div><div className="flex justify-between"><span>TOTAL</span><span>${money(t.amt)}</span></div><div>PAID BY ${t.acct}</div></div>`:null}`}
+    <div className="flex items-center gap-2 flex-wrap">
+      ${t.owner===me?html`<button onClick=${()=>onEdit(t)} className="chip"><${Ic} n="Pencil" s=${14}/> 编辑</button><button onClick=${()=>cf?onDelete(t.id):(setCf(true),setTimeout(()=>setCf(false),4000))} className="chip" style=${{color:"var(--exp)"}}><${Ic} n="Trash2" s=${14}/> ${cf?"再点一次确认删除":"删除"}</button>`:null}</div>
+  <//>`}
+
+function AddPage({me,users,cats,edit,sub,base,go,back,startType,onSave,onSaveMany,onAddCat,onDelCat,onRate}){
+  const e=edit||{},u=users[me],R0=()=>({n:"",a:"",c:"",t:"exp"});
+  const [type,setType]=useState(e.type||startType||"exp"),[x,setX]=useState(e.fc?String(e.fa):e.amt?String(e.amt):""),[cat,setCat]=useState(e.cat||cats[0]||"餐饮"),[acct,setAcct]=useState(e.acct||"TNG eWallet"),[to,setTo]=useState(e.to||"Maybank"),[mer,setMer]=useState(e.type==="exp"||e.type==="inc"?e.mer:""),[date,setDate]=useState(e.date||iso(new Date())),[note,setNote]=useState(e.note||""),[tax,setTax]=useState(!!e.tax),[sur,setSur]=useState(!!e.surprise),[img,setImg]=useState(e.img||null),[busy,setBusy]=useState(""),[raw,setRaw]=useState(""),[rows,setRows]=useState([R0(),R0()]),[paste,setPaste]=useState(""),[manage,setManage]=useState(false),[newFor,setNewFor]=useState(-1),[cur,setCur]=useState(e.fc||"RM"),[rate,setRate]=useState(e.fr?String(e.fr):((users[me].fxr||{})[e.fc||""]?String(users[me].fxr[e.fc]):""));
+  const amt=calc(x),fx=cur!=="RM"&&type!=="tr",rm=fx?amt*(parseFloat(rate)||0):amt,key=k=>setX(k==="⌫"?x.slice(0,-1):k==="="?String(Math.round(amt*100)/100):x+k);
+  const sw=t=>{setType(t);setCat(t==="inc"?"薪水":cats[0]||"餐饮")};
+  const delC=c=>{onDelCat(c);if(cat===c)setCat(cats.find(k=>k!==c)||"")};
+  const upr=(i,p)=>setRows(r=>r.map((q,j)=>j===i?{...q,...p}:q));
+  const guess=n=>{const k=KW.find(q=>q[1].test(n)&&cats.includes(q[0]));return k?k[0]:null};
+  const scan=async ev=>{const f=ev.target.files[0];ev.target.value="";if(!f)return;if(!window.Tesseract){setBusy("识别程序没有加载成功，请检查网络后刷新");return}
+    setBusy("识别中…（第一次要下载识别程序和中文语言包，请稍等）");
+    try{const t=await ocr(f,p=>setBusy("识别中 "+p+"%"));setRaw(t);const rs=parseMulti(t);
+      if(rs.length>=2&&!/\b(sub ?total|total|change|sst|gst|tax invoice|receipt)\b/i.test(t)){const pk=PMK.find(q=>q[1].test(t));if(pk)setAcct(pk[0]);setRows(rs.map(q=>({...q,c:q.t==="inc"?"收入":(cats.includes(q.c)?q.c:"")})));setBusy("");go(base+"/multi");return}
+      const g=parseShot(t);sw(g.type);if(g.amt)setX(String(g.amt));if(g.mer)setMer(g.mer);if(g.date)setDate(g.date);if(g.pm)setAcct(g.pm);if(cats.includes(g.cat))setCat(g.cat);
+      setBusy(g.amt?"识别完成。"+(g.date?"":"没有读到日期，请自己选日期。")+"请检查金额、类别、账户和日期，确认没错再保存":"没有读到金额，请手动填写")}
+    catch(err){setBusy("识别失败，请手动填写")}};
+  const save=()=>{if(!(rm>0)||(type==="tr"&&acct===to))return;if(fx&&onRate)onRate(cur,parseFloat(rate));onSave({...e,owner:me,type,amt:Math.round(rm*100)/100,fc:fx?cur:undefined,fa:fx?amt:undefined,fr:fx?parseFloat(rate):undefined,cat:type==="tr"?"转账":cat,mer:type==="tr"?acct+" → "+to:(mer.trim()||cat),acct,to:type==="tr"?to:undefined,date,note,tax:type==="exp"&&tax,surprise:type==="exp"&&sur,img})};
+  const file=ev=>{const f=ev.target.files[0];if(!f)return;const im=new Image(),uu=URL.createObjectURL(f);im.onload=()=>{const k=Math.min(1,800/Math.max(im.width,im.height)),c=document.createElement("canvas");c.width=im.width*k;c.height=im.height*k;c.getContext("2d").drawImage(im,0,0,c.width,c.height);setImg(c.toDataURL("image/jpeg",.6));URL.revokeObjectURL(uu)};im.src=uu};
+  const fillRows=()=>{const rs=paste.split("\n").map(l=>l.trim()).filter(Boolean).map(l=>{const m=l.match(/(\d+(?:\.\d+)?)\s*$/)||l.match(/(\d+(?:\.\d+)?)/);const n=l.replace(m?m[0]:"","").replace(/rm/i,"").trim();return{n,a:m?m[1]:"",c:guess(n)||"",t:"exp"}});if(rs.length){setRows(rs);setPaste("")}};
+  const validR=rows.filter(r=>parseFloat(r.a)>0),totalR=validR.reduce((s,r)=>s+(r.t==="inc"?-1:1)*parseFloat(r.a),0);
+  const saveRows=()=>{if(validR.length)onSaveMany(validR.map((r,i)=>({owner:me,type:r.t==="inc"?"inc":"exp",amt:Math.round(parseFloat(r.a)*100)/100,cat:r.c||"未分类",mer:r.n.trim()||r.c||"支出",acct:r.ac||acct,date:(r.d||date.slice(0,10))+"T"+(r.tm||"12:"+pad(Math.min(i,59))),note:"",tax:false,surprise:false})))};
+  if(sub==="newcat")return html`<${Page} title="新类别" onBack=${back}><${NewCatForm} taken=${[...cats,...INCC]} onAdd=${(v,ic)=>{onAddCat(v,ic);if(newFor>=0)upr(newFor,{c:v});else setCat(v);back()}}/><//>`;
+  if(sub==="more")return html`<${Page} title="更多选项" onBack=${back}>
+    <div className="card p-4 space-y-3">${type!=="tr"?html`<div><div className="text-xs sub mb-1">商户名</div><input className="inp" placeholder="选填" value=${mer} onChange=${ev=>setMer(ev.target.value)}/></div>`:null}<div><div className="text-xs sub mb-1">备注</div><input className="inp" placeholder="选填" value=${note} onChange=${ev=>setNote(ev.target.value)}/></div></div>
+    <div className="card p-4 flex items-center gap-3"><label className="chip cursor-pointer"><${Ic} n="Image" s=${15}/> 上传小票<input type="file" accept="image/*" hidden onChange=${file}/></label>${img?html`<img src=${img} className="h-12 rounded-lg"/>`:null}</div>
+    <button className="btn" onClick=${back}>完成</button><//>`;
+  if(sub==="multi")return html`<${Page} title="记多笔" onBack=${back}>
+    <div className="flex flex-wrap gap-2"><${PickD} type="date" label=${"日期："+dlab(date.slice(0,10))} value=${date.slice(0,10)} onChange=${v=>setDate(v+date.slice(10))}/><${Pick} label=${"默认账户："+acct} value=${acct} onChange=${setAcct}>${accOpts()}<//></div>
+    <details className="card p-4"><summary className="text-sm cursor-pointer">快速输入：一行一笔，比如「午餐 15」</summary><textarea className="inp mt-2" rows="3" value=${paste} onChange=${ev=>setPaste(ev.target.value)}></textarea><button onClick=${fillRows} className="chip mt-2">转成下面的列表</button></details>
+    ${busy?html`<div className="text-xs sub text-center">${busy}</div>`:null}
+    <div className="space-y-3">${rows.map((r,i)=>html`<div key=${i} className="card p-4 space-y-3"><div className="flex gap-2 items-center"><input className="inp" placeholder="名称，如：午餐" value=${r.n} onChange=${ev=>upr(i,{n:ev.target.value})} onBlur=${()=>{const g=guess(r.n);if(g&&r.t!=="inc"&&!r.c)upr(i,{c:g})}}/><input type="number" inputMode="decimal" className="inp" style=${{width:"6.5rem"}} placeholder="RM" value=${r.a} onChange=${ev=>upr(i,{a:ev.target.value})}/><button className="sub" onClick=${()=>setRows(q=>q.filter((_,j)=>j!==i))}><${Ic} n="X" s=${16}/></button></div>
+      <div className="flex flex-wrap gap-2"><${Pick} label=${r.c||"选类别"} value=${r.c} onChange=${v=>{if(v==="__new"){setNewFor(i);go(base+"/newcat")}else upr(i,{c:v})}}><option value="">选类别…</option>${(r.t==="inc"?INCC:cats).map(c=>html`<option key=${c}>${c}</option>`)}${r.t==="inc"?null:html`<option value="__new">＋ 新类别…</option>`}<//>
+        <${Pick} label=${r.ac||acct} value=${r.ac||""} onChange=${v=>upr(i,{ac:v})}><option value="">${acct}（同上）</option>${accOpts()}<//>
+        <button className=${"chip "+(r.t==="inc"?"on":"")} onClick=${()=>upr(i,{t:r.t==="inc"?"exp":"inc",c:r.t==="inc"?"":"收入"})}>${r.t==="inc"?"收入":"支出"}</button>
+        <${PickD} type="date" label=${dlab(r.d||date.slice(0,10))} value=${r.d||date.slice(0,10)} onChange=${v=>upr(i,{d:v})}/></div></div>`)}</div>
+    <button onClick=${()=>setRows(q=>[...q,R0()])} className="btn alt">＋ 再加一笔</button>
+    <div className="sticky bottom-4"><button onClick=${saveRows} className="btn">保存全部（${validR.length} 笔，${totalR<0?"净收入 ":""}${money(Math.abs(totalR))}）</button></div><//>`;
+  const title=e.id?"编辑账单":"记一笔";
+  return html`<div className="flex flex-col" style=${{minHeight:"100dvh"}}>
+    <div className="flex items-center gap-2 px-3 py-3"><button onClick=${back} className="w-10 h-10 grid place-items-center rounded-full bg-card" aria-label="返回"><${Ic} n="X"/></button><div className="seg flex-1">${[["exp","支出"],["inc","收入"],["tr","转账"]].map(([k,t])=>html`<button key=${k} className=${type===k?"on":""} onClick=${()=>sw(k)}>${t}</button>`)}</div><label className="ico cursor-pointer" aria-label="截图记账"><${Ic} n="ScanLine" s=${20}/><input type="file" accept="image/*" hidden onChange=${scan}/></label></div>
+    <div className="flex-1 px-4 space-y-4 pb-4">
+      ${e.id?html`<div className="text-center text-sm sub">${title}</div>`:html`<div className="flex justify-center gap-2">${type==="exp"?html`<button className="chip" onClick=${()=>go(base+"/multi")}><${Ic} n="List" s=${14}/> 记多笔</button>`:null}<button className="chip" onClick=${()=>go("/split")}><${Ic} n="Receipt" s=${14}/> 分账</button></div>`}
+      ${busy?html`<div className="text-xs sub text-center">${busy}</div>`:null}${raw?html`<details className="text-xs sub"><summary>看识别到的文字</summary><pre className="whitespace-pre-wrap">${raw}</pre></details>`:null}
+      <div className="text-center"><div className="text-5xl font-semibold tracking-tight" style=${{minHeight:"56px"}}><span className="text-xl sub mr-1">${fx?cur:"RM"}</span>${x||"0"}</div><div className="text-sm inc" style=${{minHeight:"20px"}}>${fx?(rm>0?"≈ "+money(rm)+" · "+short(mins(rm,u)):"请填汇率"):amt>0&&type!=="tr"?"≈ "+short(mins(amt,u))+" 的工作时间":""}</div></div>
+      <div className="flex flex-wrap justify-center gap-2"><${PickD} label=${dlab(date)} value=${date} onChange=${setDate}/><${Pick} label=${type==="tr"?"从 "+acct:acct} value=${acct} onChange=${setAcct}>${accOpts()}<//>${type==="tr"?html`<${Pick} label=${"到 "+to} value=${to} onChange=${setTo}>${accOpts()}<//>`:null}${type!=="tr"?html`<${Pick} label=${cur} value=${cur} onChange=${c=>{setCur(c);setRate(String((u.fxr||{})[c]||""))}}>${["RM","SGD","THB","USD","CNY","JPY","KRW","IDR","EUR","GBP","AUD"].map(c=>html`<option key=${c}>${c}</option>`)}<//>`:null}</div>
+      ${fx?html`<div className="flex items-center justify-center gap-2 text-sm"><span>1 ${cur} =</span><input type="number" inputMode="decimal" className="inp" style=${{width:"6.5rem",padding:".4rem .6rem"}} value=${rate} onChange=${ev=>setRate(ev.target.value)}/><span>RM</span></div>`:null}
+      ${type!=="tr"?html`<div className="card p-3"><div className="flex items-center justify-between px-1 mb-1"><span className="text-xs sub">类别</span>${type==="exp"?html`<button className="text-xs" style=${{color:"var(--acc)"}} onClick=${()=>setManage(!manage)}>${manage?"完成":"管理"}</button>`:null}</div>
+        <div className="grid grid-cols-5 gap-1">${(type==="exp"?cats:INCC).map(c=>html`<${CatTile} key=${c} c=${c} active=${cat===c} edit=${manage&&type==="exp"} onPick=${setCat} onDel=${delC} onLong=${()=>type==="exp"&&setManage(true)}/>`)}${type==="exp"?html`<button onClick=${()=>{setNewFor(-1);go(base+"/newcat")}} className="flex flex-col items-center gap-1 py-2 rounded-2xl text-[11px] sub"><span className="ico" style=${{background:"transparent",border:"2px dashed var(--line)"}}><${Ic} n="Plus" s=${18}/></span>新类别</button>`:null}</div>
+        ${type==="exp"?html`<div className="text-[11px] sub px-1 mt-1">${manage?"点红色 × 删掉类别，已经记的账不受影响。":"长按类别可以删除"}</div>`:null}</div>`:null}
+      <button onClick=${()=>go(base+"/more")} className="card w-full px-4 py-3.5 flex items-center text-left text-sm"><span className="flex-1">更多：商户、备注、小票${(mer||note||tax||sur||img)?" · 已填":""}</span><span className="sub"><${Ic} n="ChevronRight" s=${16}/></span></button></div>
+    <div className="sticky bottom-0 px-4 pb-4 pt-3" style=${{background:"linear-gradient(to top,var(--bg) 85%,transparent)"}}><div className="grid grid-cols-4 gap-2">${[["7","8","9","⌫"],["4","5","6","-"],["1","2","3","+"],[".","0","00","="]].flat().map(k=>html`<button key=${k} className="key" onClick=${()=>key(k)}>${k}</button>`)}</div><button className="btn mt-3" onClick=${save}>保存</button></div></div>`}
+
+function SplitPage({me,cats,onSave,back}){
+  const E=()=>({n:"",p:"",who:[]});
+  const [step,setStep]=useState(1),[people,setPeople]=useState(["我"]),[pn,setPn]=useState(""),[items,setItems]=useState([E(),E()]),[total,setTotal]=useState(""),[shop,setShop]=useState(""),[payer,setPayer]=useState("我"),[acct,setAcct]=useState("TNG eWallet"),[cat,setCat]=useState(cats[0]||"餐饮"),[busy,setBusy]=useState(""),[raw,setRaw]=useState(""),[svc,setSvc]=useState(""),[tax,setTax]=useState(""),[promo,setPromo]=useState({on:false,type:"free",buy:"3",free:"1",val:"",mode:"equal"});
+  const upi=(i,p)=>setItems(r=>r.map((q,j)=>j===i?{...q,...p}:q));
+  const C=calcSplit(items,people,promo,total),out=C.out,tot=C.tot,extra=r2(tot-C.nsum),pct=C.nsum>0?Math.round((tot/C.nsum-1)*1000)/10:0;
+  const addP=()=>{const v=pn.trim().slice(0,12);if(v&&!people.includes(v)&&people.length<12){setPeople([...people,v]);setPn("")}};
+  const rmP=p=>{setPeople(people.filter(q=>q!==p));setItems(r=>r.map(q=>({...q,who:q.who.filter(w=>w!==p)})));if(payer===p)setPayer("我")};
+  const tog=(i,p)=>upi(i,{who:items[i].who.includes(p)?items[i].who.filter(w=>w!==p):[...items[i].who,p]});
+  const scan=async ev=>{const f=ev.target.files[0];ev.target.value="";if(!f)return;if(!window.Tesseract){setBusy("识别程序没有加载成功，请检查网络后刷新");return}
+    setBusy("识别中…（第一次要下载识别程序和中文语言包，请稍等）");
+    try{const t=await ocr(f,p=>setBusy("识别中 "+p+"%"));setRaw(t);const r=parseReceipt(t);
+      if(r.items.length){setItems(r.items.map(q=>({...q,p:String(q.p)})));setTotal(r.total?String(r.total):"");if(r.shop)setShop(r.shop);if(r.svc)setSvc(String(r.svc));if(r.tax)setTax(String(r.tax));if(r.promoBuy)setPromo({on:true,type:"free",buy:String(r.promoBuy),free:String(r.promoFree),val:"",mode:"equal"});const s2=r.items.reduce((a,q)=>a+q.p,0);setBusy("识别到 "+r.items.length+" 项，菜品合计 RM "+s2.toFixed(2)+(r.total?"，收据总额 RM "+r.total.toFixed(2):"")+"。请核对每一项，再点名字选是谁吃的")}
+      else setBusy("没有读到菜品，请手动加")}
+    catch(e){setBusy("识别失败，请手动填写")}};
+  const summary=()=>(shop||"分账")+"\n总额 RM "+tot.toFixed(2)+"（含税和服务费）\n"+people.map(p=>p+"  RM "+out[p].toFixed(2)).join("\n")+(people.length>1?"\n\n请转给 "+payer:"");
+  const copy=()=>{try{navigator.clipboard.writeText(summary());setBusy("已复制，可以贴到 WhatsApp 发给朋友")}catch(e){setBusy("复制失败，请手动截图")}};
+  const save=()=>{if(!(out["我"]>0))return;onSave([{owner:me,type:"exp",amt:out["我"],cat:cat||"未分类",mer:(shop||"聚餐")+"（分账）",acct,date:iso(new Date()),note:"分账：总额 RM "+tot.toFixed(2)+"，共 "+people.length+" 人",tax:false,surprise:false}])};
+  const nxt=(label,fn)=>html`<div className="sticky bottom-4"><button className="btn" onClick=${fn}>${label}</button></div>`;
+  const s1=html`<div className="space-y-4">
+    <div className="card p-4"><div className="text-sm font-medium mb-2">谁一起吃？</div><div className="flex flex-wrap gap-2 items-center">${people.map(p=>html`<span key=${p} className="chip">${p}${p!=="我"?html`<button onClick=${()=>rmP(p)}><${Ic} n="X" s=${12}/></button>`:null}</span>`)}</div>
+      <div className="flex gap-2 mt-3"><input className="inp" placeholder="朋友名字" value=${pn} onChange=${e=>setPn(e.target.value)} onKeyDown=${e=>e.key==="Enter"&&addP()}/><button className="btn alt" style=${{width:"auto",padding:".6rem 1.2rem"}} onClick=${addP}>添加</button></div></div>
+    <label className="btn alt cursor-pointer flex items-center justify-center gap-2"><${Ic} n="ScanLine" s=${18}/> 上传收据，自动读出菜品<input type="file" accept="image/*" hidden onChange=${scan}/></label>
+    ${busy?html`<div className="text-xs sub text-center">${busy}</div>`:null}${raw?html`<details className="text-xs sub"><summary>看识别到的文字</summary><pre className="whitespace-pre-wrap">${raw}</pre></details>`:null}
+    <div className="text-sm sub">每一项是谁吃的？点名字选，可以多人，没选＝大家平分</div>
+    <div className="space-y-3">${items.map((q,i)=>html`<div key=${i} className="card p-4 space-y-2"><div className="flex gap-2 items-center"><input className="inp" placeholder="菜名" value=${q.n} onChange=${e=>upi(i,{n:e.target.value})}/><input type="number" inputMode="decimal" className="inp" style=${{width:"6.5rem"}} placeholder="RM" value=${q.p} onChange=${e=>upi(i,{p:e.target.value})}/><button className="sub" onClick=${()=>setItems(r=>r.filter((_,j)=>j!==i))}><${Ic} n="X" s=${16}/></button></div>
+      <div className="flex flex-wrap gap-1.5">${people.map(p=>html`<button key=${p} onClick=${()=>tog(i,p)} className=${"chip "+(q.who.includes(p)?"on":"")}>${p}</button>`)}</div></div>`)}</div>
+    <button onClick=${()=>setItems(r=>[...r,E()])} className="btn alt">＋ 再加一项</button>
+    ${nxt("下一步：总额与优惠",()=>setStep(2))}</div>`;
+  const s2=html`<div className="space-y-4">
+    <div className="card p-4 space-y-2"><div className="text-sm font-medium">收据总额（Total，已经含税和服务费）</div><input type="number" inputMode="decimal" className="inp" placeholder=${"没填就用菜品合计 RM "+C.nsum.toFixed(2)} value=${total} onChange=${e=>setTotal(e.target.value)}/>
+      <div className="text-xs sub">${C.nsum>0?(extra>0?`菜品合计 RM ${C.nsum.toFixed(2)}，多出 RM ${extra.toFixed(2)}（约 ${pct}%，是税和服务费），按每个人的比例分摊。`:extra<0?`比菜品合计少 RM ${(-extra).toFixed(2)}，当作折扣，按比例扣。`:"总额等于菜品合计，价格已经含税，不会另外加。"):""}</div>
+      <div className="flex flex-wrap items-center gap-2 text-xs sub pt-1">没有总额？每家店不一样，自己填：服务费<input type="number" className="inp" style=${{width:"4.5rem",padding:".4rem"}} value=${svc} onChange=${e=>setSvc(e.target.value)}/>% 税<input type="number" className="inp" style=${{width:"4.5rem",padding:".4rem"}} value=${tax} onChange=${e=>setTax(e.target.value)}/>%<button className="chip" onClick=${()=>setTotal(String(r2(C.nsum*(1+(parseFloat(svc)||0)/100)*(1+(parseFloat(tax)||0)/100))))}>算出总额</button></div></div>
+    <div className="card p-4 space-y-3"><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked=${promo.on} onChange=${e=>setPromo({...promo,on:e.target.checked})}/> 这家店有优惠（买几送几、折扣、优惠券）</label>
+      ${promo.on?html`<div className="space-y-3 text-sm">
+        <select className="inp" value=${promo.type} onChange=${e=>setPromo({...promo,type:e.target.value})}><option value="free">买几送几（最便宜的免费）</option><option value="amt">折扣金额（RM）</option><option value="pct">折扣百分比（%）</option></select>
+        ${promo.type==="free"?html`<div className="flex items-center gap-2 flex-wrap"><span>买</span><input type="number" className="inp" style=${{width:"4.5rem",padding:".5rem"}} value=${promo.buy} onChange=${e=>setPromo({...promo,buy:e.target.value})}/><span>送</span><input type="number" className="inp" style=${{width:"4.5rem",padding:".5rem"}} value=${promo.free} onChange=${e=>setPromo({...promo,free:e.target.value})}/><span className="text-xs sub">（买10送2 就填 10 和 2）</span></div>`:html`<input type="number" inputMode="decimal" className="inp" placeholder=${promo.type==="amt"?"折扣多少 RM":"折扣百分之几"} value=${promo.val} onChange=${e=>setPromo({...promo,val:e.target.value})}/>`}
+        <select className="inp" value=${promo.mode} onChange=${e=>setPromo({...promo,mode:e.target.value})}><option value="equal">折扣大家平分（最公平，免费的人也算在内）</option><option value="prop">折扣按每个人点的金额比例分</option>${promo.type==="free"?html`<option value="owner">只有点那份的人免费，其他人照付</option>`:null}</select>
+        <div className="text-xs sub">${promo.type==="free"?(C.free.length?"免费的是："+C.free.map(q=>(items[q.i].n||"这一项")+" RM "+q.a.toFixed(2)).join("、")+"，共省 RM "+C.D.toFixed(2)+"。":"份数还不够，暂时没有免费的。"):"折扣共 RM "+C.D.toFixed(2)+"。"}</div></div>`:null}</div>
+    ${nxt("下一步：看结果",()=>setStep(3))}</div>`;
+  const s3=html`<div className="space-y-4">
+    <div className="card p-5 space-y-2"><div className="text-xs sub">每个人要付${shop?"（"+shop+"）":""}</div>${people.map(p=>html`<div key=${p} className="flex justify-between text-lg"><span>${p}</span><b>${money(out[p])}</b></div>`)}<div className="flex justify-between text-xs sub pt-2" style=${{borderTop:"1px solid var(--line)"}}><span>合计</span><span>${money(tot)}</span></div></div>
+    ${people.length>1?html`<div className="card p-4 text-sm space-y-2"><div className="flex items-center gap-2"><span className="sub">谁先付的钱？</span><${Pick} label=${payer} value=${payer} onChange=${setPayer}>${people.map(p=>html`<option key=${p}>${p}</option>`)}<//></div>${people.filter(p=>p!==payer).map(p=>html`<div key=${p}>${p} → ${payer}：${money(out[p])}</div>`)}</div>`:null}
+    <div className="flex flex-wrap gap-2"><span className="text-sm sub">我这份记成：</span><${Pick} label=${cat} value=${cat} onChange=${setCat}>${cats.map(c=>html`<option key=${c}>${c}</option>`)}<//><${Pick} label=${acct} value=${acct} onChange=${setAcct}>${accOpts()}<//></div>
+    ${busy?html`<div className="text-xs sub text-center">${busy}</div>`:null}
+    <button onClick=${copy} className="btn alt">复制分账结果，发给朋友</button><div className="sticky bottom-4"><button onClick=${save} className="btn">记下我的 ${money(out["我"]||0)}</button></div><div className="text-xs sub text-center">账本只记你自己的那一份，不会记欠款。</div></div>`;
+  return html`<${Page} title=${"分账 "+step+"/3"} onBack=${()=>step>1?setStep(step-1):back()}>${step===1?s1:step===2?s2:s3}<//>`}
+
+function FixedPage({w,k,me,setUm,onRm,back}){
+  const items=fxiOf(w),own=k===me,names=w.cats||[];
+  const [n,setN]=useState(""),[a,setA]=useState(""),[ac,setAc]=useState("Maybank"),[nc,setNc]=useState("");
+  const add=()=>{const nm=n.trim().slice(0,20);if(!nm||!(parseFloat(a)>0))return;setUm(k,{fxi:[...items,{id:"i"+Date.now().toString(36),n:nm,a:parseFloat(a),cat:nm,acct:ac}],cats:names.includes(nm)?names:[...names,nm]});setN("");setA("")};
+  return html`<${Page} title="每月固定开销" onBack=${back}>
+    <div className="card p-5"><div className="text-xs sub">每月合计</div><div className="text-3xl font-semibold">${money(fixedOf(w))}</div><div className="text-xs sub mt-1">名称就是类别。每月发薪日（${w.payday||25} 日）会自动记入「我的每月消费」。</div></div>
+    <div className="card px-4 div">${items.length?items.map(it=>html`<div key=${it.id} className="flex items-center gap-3 py-3"><span className="ico"><${Ic} n=${(CAT[it.cat||it.n]||CAT.未分类)[0]} s=${18}/></span><span className="flex-1 min-w-0"><span className="block truncate">${it.n}</span><span className="block text-xs sub">${it.acct}</span></span><b>${money(+it.a)}</b>${own?html`<button className="sub" onClick=${()=>{setUm(k,{fxi:items.filter(q=>q.id!==it.id)});onRm(it)}}><${Ic} n="X" s=${16}/></button>`:null}</div>`):html`<div className="py-6 text-center text-sm sub">还没有固定开销</div>`}</div>
+    ${own?html`<div className="card p-4 space-y-3"><div className="text-sm font-medium">添加一项</div><div className="grid grid-cols-2 gap-2"><input className="inp" placeholder="名称，如：房租" value=${n} onChange=${e=>setN(e.target.value)}/><input type="number" className="inp" placeholder="金额 RM" value=${a} onChange=${e=>setA(e.target.value)}/></div>
+      ${names.length?html`<div className="flex flex-wrap gap-2">${names.map(x=>html`<button key=${x} className="chip" onClick=${()=>setN(x)}>${x}</button>`)}</div>`:null}
+      <div className="flex flex-wrap gap-2 items-center"><span className="text-xs sub">从哪个账户扣</span><${Pick} label=${ac} value=${ac} onChange=${setAc}>${accOpts()}<//></div><button className="btn" onClick=${add}>添加</button></div>
+      <div className="card p-4 space-y-2"><div className="text-sm sub">自己加一个常用名称（以后可以直接点选）</div><div className="flex gap-2"><input className="inp" placeholder="如：宠物、孝敬父母" value=${nc} onChange=${e=>setNc(e.target.value)}/><button className="btn alt" style=${{width:"auto",padding:".6rem 1.2rem"}} onClick=${()=>{const v=nc.trim().slice(0,20);if(v){if(!names.includes(v))setUm(k,{cats:[...names,v]});setN(v);setNc("")}}}>添加</button></div></div>
+      <label className="card p-4 flex items-center gap-3 text-sm"><input type="checkbox" checked=${w.autoFx!==false} onChange=${e=>setUm(k,{autoFx:e.target.checked})}/> 到发薪日自动记入「我的每月消费」</label>`:null}<//>`}
+
+
+function Welcome({me,u,setUm,go}){
+  const [step,setStep]=useState(1),[dn,setDn]=useState(u.dn||""),[sal,setSal]=useState(u.salary?String(u.salary):""),[pd,setPd]=useState(String(u.payday||25)),[sa,setSa]=useState(u.salAcct||"Maybank"),[dy,setDy]=useState(String(u.days||5)),[hr,setHr]=useState(String(u.hours||8)),[bud,setBud]=useState(u.budget?String(u.budget):""),[bl,setBl]=useState(()=>{const o={};(u.myAcc||[]).slice(0,4).forEach(a=>{o[a]=u.bal&&u.bal[a]?String(u.bal[a]):""});return o});
+  const skip=()=>{setUm(me,{onb:true});go("/",true)};
+  const finish=()=>{const bal={...(u.bal||{})};Object.keys(bl).forEach(a=>{if(bl[a]!=="")bal[a]=parseFloat(bl[a])||0});setUm(me,{dn:dn.trim().slice(0,20),salary:parseFloat(sal)||0,payday:Math.min(31,Math.max(1,parseInt(pd)||25)),salAcct:sa,days:parseFloat(dy)||5,hours:parseFloat(hr)||8,budget:parseFloat(bud)||0,bal,onb:true});go("/",true)};
+  const F=(l,v,s,ph,t)=>html`<label className="block"><span className="text-xs sub">${l}</span><input type=${t||"number"} inputMode=${t?"text":"decimal"} className="inp mt-1" placeholder=${ph||""} value=${v} onChange=${e=>s(e.target.value)}/></label>`;
+  const body=step===1?html`<div className="card p-5 space-y-3"><div className="text-lg font-semibold">你好 👋</div><div className="text-sm sub">先告诉我们怎么称呼你。</div>${F("你的名字",dn,setDn,"比如：Xinyi","text")}</div>`
+   :step===2?html`<div className="card p-5 space-y-4"><div className="text-lg font-semibold">你的薪水</div><div className="text-sm sub">用来算「花的钱相当于工作多久」，并在发薪日自动记一笔收入。不想填可以直接下一步。</div>${F("月薪 (RM)",sal,setSal,"比如：4500")}${F("每月几号发薪",pd,setPd)}<div><div className="text-xs sub mb-1">薪水进哪个账户</div><${Pick} label=${sa} value=${sa} onChange=${setSa}>${accOpts()}<//></div><div className="grid grid-cols-2 gap-3">${F("每周工作天数",dy,setDy)}${F("每日工作小时",hr,setHr)}</div></div>`
+   :html`<div className="card p-5 space-y-4"><div className="text-lg font-semibold">账户里现在有多少钱</div><div className="text-sm sub">只是让余额准确，可以先空着，以后在「账户」里改。</div>${Object.keys(bl).map(a=>html`<div key=${a}>${F(a,bl[a],v=>setBl({...bl,[a]:v}),"RM")}</div>`)}${F("每月预算（选填）",bud,setBud,"比如：2500")}</div>`;
+  return html`<${Page} title=${"开始之前 "+step+"/3"} onBack=${()=>step>1?setStep(step-1):skip()} right=${html`<button className="text-sm sub" onClick=${skip}>跳过</button>`}>${body}<div className="sticky bottom-4"><button className="btn" onClick=${()=>step<3?setStep(step+1):finish()}>${step<3?"下一步":"完成，开始记账"}</button></div><//>`}
+
+function App(){
+  const [me,setMe]=useState(""),[viewS,setView]=useState(null),[period,setPeriod]=useState("month"),[anchor,setAnchor]=useState(new Date()),[txns,setTxns]=useState([]),[people,setPeople]=useState({}),[names,setNames]=useState({}),[err,setErr]=useState(false),[msg,setMsg]=useState(""),[calMode,setCal]=useState(false),[ldT,setLT]=useState(false),[ldP,setLP]=useState(false),[selMode,setSelMode]=useState(false),[picked,setPicked]=useState({}),[cfm,setCfm]=useState(false),[selDay,setSelDay]=useState(null),[mode,setMode]=useState("rm"),[price,setPrice]=useState(""),[goals,setGoals]=useState([]),[q,setQ]=useState(""),[fCat,setFCat]=useState(""),[fAcc,setFAcc]=useState(""),[fType,setFType]=useState(""),[fRange,setFRange]=useState("all"),[gn,setGn]=useState(""),[gt,setGt]=useState(""),[dAmt,setDAmt]=useState(""),[hash,setHash]=useState((typeof location!=="undefined"&&location.hash.slice(1))||"/");
+  useEffect(()=>{const f=()=>setHash(location.hash.slice(1)||"/");window.addEventListener("hashchange",f);return()=>window.removeEventListener("hashchange",f)},[]);
+  const go=(p,rep)=>{if(rep)location.replace("#"+p);else location.hash=p;window.scrollTo(0,0)};
+  const back=()=>{if(history.length>1)history.back();else go("/")};
+  const seg=hash.split("/").filter(Boolean),a0=seg[0],a1=seg[1],a2=seg[2];
+  const oid=me,view=me;
+  const nm=k=>(people[k]&&people[k].dn)||(k===me?"我":"对方");
+  const users={[me]:{...DEF,...(people[me]||{}),name:nm(me),emoji:"👤"}};
+  const expCats=[...EXPC,...(users[me].cats||[]).filter(c=>!EXPC.includes(c))].filter(c=>!(users[me].hideCats||[]).includes(c));
+  [...(users[me].cats||[])].forEach(c=>{const ic=(users[me].catIc||{})[c];if(ic||!CAT[c])CAT[c]=[ic||"Tag","#"+(((hnum(c)>>>0)&0x7f7f7f)+0x404040).toString(16).padStart(6,"0")]});
+  useEffect(()=>{const un=[];(async()=>{try{UA=U_ADAPTER;DB=D_ADAPTER;if(!UA||!DB){setErr(true);return}const id=await UA.id();setMe(id);
+    un.push(DB.collection("txns").onSnapshot(s=>{setTxns(s.docs.map(d=>({...d.data(),id:d.id})).filter(t=>typeof t.amt==="number"));if(!(s.metadata&&s.metadata.fromCache))setLT(true)},e=>setMsg("读取失败："+((e&&e.message)||e))));
+    un.push(DB.collection("people").onSnapshot(s=>{const m={};s.docs.forEach(d=>{m[d.id]=d.data()});setPeople(m);if(!(s.metadata&&s.metadata.fromCache))setLP(true)},e=>setMsg("读取失败："+((e&&e.message)||e)))); un.push(DB.collection("goals").onSnapshot(s=>setGoals(s.docs.map(d=>({...d.data(),id:d.id}))),()=>{}))}catch(e){setErr(true)}})();return()=>un.forEach(f=>typeof f==="function"&&f())},[]);
+  useEffect(()=>{if(ldP&&me&&!(people[me]&&people[me].onb)&&seg.length===0)go("/welcome",true)},[ldP,me,people,hash]);
+  const u=users[view],u2=users[me],canEdit=view===me,hide=t=>false;
+  const put=(p,o)=>DB?DB.doc(p).set(JSON.parse(JSON.stringify(o))).catch(e=>setMsg("保存失败："+((e&&e.message)||e))):null;
+  const upd=(id,f)=>{const t=txns.find(x=>x.id===id);if(t){const {id:_,...r}=f(t);put("txns/"+id,r)}};
+  const setUm=(k,p)=>{if(k===me){const {name,emoji,...cur}=users[me];put("people/"+me,{...cur,...p})}},setU=(k,key,v)=>setUm(k,{[key]:v});
+  const save=t=>{const {id,...r}=t;put("txns/"+(id||"t"+Date.now().toString(36)+Math.random().toString(36).slice(2,5)),{...r,likes:r.likes||[],cm:r.cm||[],rc:!!r.rc,ts:Date.now()});setView(me);go("/",true)};
+  const saveMany=l=>{l.forEach((t,i)=>put("txns/t"+Date.now().toString(36)+i+Math.random().toString(36).slice(2,5),{...t,likes:[],cm:[],rc:false,ts:Date.now()+i}));setView(me);go("/",true)};
+  useEffect(()=>{const w=users[me];if(!ldT||!ldP||!me||!DB||!w.autoSal||!(w.salary>0))return;const n=new Date(),ym=n.getFullYear()+"-"+pad(n.getMonth()+1),id="sal_"+me+"_"+ym,pd=Math.min(w.payday||25,new Date(n.getFullYear(),n.getMonth()+1,0).getDate());if(n.getDate()<pd||txns.some(t=>t.id===id))return;put("txns/"+id,{owner:me,type:"inc",amt:w.salary,cat:"薪水",mer:"月薪",acct:w.salAcct||"Maybank",date:ym+"-"+pad(pd)+"T09:00",note:"按设置自动记录",tax:false,surprise:false,rc:false,img:null,likes:[],cm:[],ts:Date.now()})},[ldT,ldP,me,people,txns.length]);
+  useEffect(()=>{const w=users[me];if(!ldT||!ldP||!me||!DB||w.autoFx===false)return;const n=new Date(),ym=n.getFullYear()+"-"+pad(n.getMonth()+1),last=new Date(n.getFullYear(),n.getMonth()+1,0).getDate();
+    const mkd=(day,id,o)=>{const d=Math.min(Math.max(day||1,1),last);if(n.getDate()<d||txns.some(t=>t.id===id))return;put("txns/"+id,{owner:me,type:"exp",tax:false,surprise:false,rc:false,img:null,likes:[],cm:[],ts:Date.now(),note:"每月固定开销，自动记录",date:ym+"-"+pad(d)+"T09:00",...o})};
+    fxiOf(w).forEach(it=>mkd(w.payday||25,it.id.startsWith("rc:")?"rc_"+me+"_"+ym+"_"+it.id.slice(3):"fx_"+me+"_"+ym+"_"+it.id,{amt:+it.a,cat:it.cat||it.n,mer:it.n+"（固定）",acct:it.acct}))},[ldT,ldP,me,people,txns.length]);
+  const rmFx=it=>{const n=new Date(),ym=n.getFullYear()+"-"+pad(n.getMonth()+1),id=it.id.startsWith("rc:")?"rc_"+me+"_"+ym+"_"+it.id.slice(3):"fx_"+me+"_"+ym+"_"+it.id;if(DB&&txns.some(t=>t.id===id))DB.doc("txns/"+id).delete().catch(()=>setMsg("这个月已记入的那一笔没有删掉，请到首页手动删除"))};
+  const addCat=(n,ic)=>{const w=users[me];setUm(me,{cats:[...(w.cats||[]).filter(c=>c!==n),n],catIc:{...(w.catIc||{}),[n]:ic},hideCats:(w.hideCats||[]).filter(c=>c!==n)})};
+  const delCat=n=>{const w=users[me];setUm(me,{cats:(w.cats||[]).filter(c=>c!==n),hideCats:[...new Set([...(w.hideCats||[]),n])]})};
+  const bal=(o,a)=>(users[o].bal[a]||0)+txns.filter(t=>t.owner===o).reduce((s,t)=>s+(t.type==="inc"&&t.acct===a?t.amt:t.type==="exp"&&t.acct===a?-t.amt:t.type==="tr"?(t.acct===a?-t.amt:t.to===a?t.amt:0):0),0);
+  const val=t=>mode==="rm"?t.amt:mins(t.amt,u)/60,fv=v=>mode==="rm"?money(v):v.toFixed(1)+" h";
+  const mine=u.myAcc||DEF.myAcc,hidAcc=u.hideAcc||[],shown=ACC.filter(a=>!hidAcc.includes(a)&&(mine.includes(a)||(u.bal[a]||0)||txns.some(t=>t.owner===view&&(t.acct===a||t.to===a)))),rest=ACC.filter(a=>!shown.includes(a));
+
+  const Row=t=>{const hid=hide(t),c=CAT[t.cat]||CAT.未分类,ow=users[t.owner]||u,isI=t.type==="inc";
+    return html`<button key=${t.id} onClick=${()=>selMode?(t.owner===me&&setPicked(p=>({...p,[t.id]:!p[t.id]}))):go("/txn/"+t.id)} className="w-full flex items-center gap-3 py-3 text-left">${selMode&&t.owner===me?html`<span className="w-5 h-5 rounded-full shrink-0 grid place-items-center text-[11px]" style=${{border:"2px solid var(--acc)",background:picked[t.id]?"var(--acc)":"transparent",color:"var(--accfg)"}}>${picked[t.id]?"✓":""}</span>`:null}
+      <span className="ico"><${Ic} n=${hid?"Gift":(t.type==="tr"?"ArrowLeftRight":c[0])} s=${18}/></span>
+      <span className="flex-1 min-w-0"><span className="block truncate font-medium">${hid?"神秘惊喜支出":t.mer}</span><span className="block text-xs sub truncate">${hid?"••••":(t.type==="tr"?"转账":t.cat)+" · "+t.acct}</span></span>
+      <span className="text-right shrink-0"><span className=${"block font-semibold "+(isI?"inc":"")}>${hid?"RM ••••":(isI?"+":t.type==="exp"?"-":"")+money(t.amt).replace("RM ","RM")}</span><span className="block text-xs sub">${hid||t.type==="tr"?"":short(mins(t.amt,ow))}</span></span></button>`};
+  const pickedIds=Object.keys(picked).filter(k=>picked[k]);
+  const pickDay=l=>{const own=l.filter(t=>t.owner===me),all=own.every(t=>picked[t.id]);setPicked(p=>{const n={...p};own.forEach(t=>{if(all)delete n[t.id];else n[t.id]=true});return n})};
+  const delPicked=()=>{if(!pickedIds.length)return;if(!cfm){setCfm(true);setTimeout(()=>setCfm(false),4000);return}pickedIds.forEach(id=>{if(DB)DB.doc("txns/"+id).delete().catch(()=>setMsg("有些账没有删掉，请重试"))});setPicked({});setCfm(false);setSelMode(false)};
+  const MonthNav=(p)=>html`<div className="flex items-center justify-center gap-5"><button className="ico" style=${{width:"34px",height:"34px"}} onClick=${()=>setAnchor(shiftA(anchor,p,-1))}><${Ic} n="ChevronLeft" s=${16}/></button><b className="min-w-28 text-center">${lab(anchor,p)}</b><button className="ico" style=${{width:"34px",height:"34px"}} onClick=${()=>setAnchor(shiftA(anchor,p,1))}><${Ic} n="ChevronRight" s=${16}/></button></div>`;
+
+  const cal=D=>{
+    const y=anchor.getFullYear(),m=anchor.getMonth(),off=(new Date(y,m,1).getDay()+6)%7,nd=new Date(y,m+1,0).getDate(),key=d=>`${y}-${pad(m+1)}-${pad(d)}`,todayK=iso(new Date()).slice(0,10),ym=key(1).slice(0,7);
+    const ex={},ic={},hd={};D.Tm.forEach(t=>{const k=t.date.slice(0,10);if(hide(t))hd[k]=1;else if(t.type==="exp")ex[k]=(ex[k]||0)+t.amt;else if(t.type==="inc")ic[k]=1});
+    const sk=selDay&&selDay.slice(0,7)===ym?selDay:(todayK.slice(0,7)===ym?todayK:key(1));
+    const dl=D.Tm.filter(t=>t.date.slice(0,10)===sk).sort((a,b)=>b.date.localeCompare(a.date)),ds=dl.filter(t=>!hide(t)&&t.type==="exp").reduce((s,t)=>s+t.amt,0);
+    return html`<div className="space-y-4"><div className="card p-4"><div className="grid grid-cols-7 text-center text-xs sub mb-1">${"一二三四五六日".split("").map(d=>html`<div key=${d}>${d}</div>`)}</div>
+      <div className="grid grid-cols-7 gap-1">${[...Array(off).fill(0),...Array.from({length:nd},(_,i)=>i+1)].map((d,i)=>d?html`<button key=${i} onClick=${()=>setSelDay(key(d))} className="aspect-square rounded-2xl text-xs flex flex-col items-center justify-center" style=${key(d)===sk?{background:"var(--acc)",color:"var(--accfg)"}:key(d)===todayK?{outline:"1.5px solid var(--acc)"}:{}}><span className="font-medium">${d}</span><span className="text-[10px]" style=${key(d)===sk?{}:{color:"var(--exp)"}}>${ex[key(d)]?"-"+Math.round(ex[key(d)]):""}${hd[key(d)]?"🎁":""}${ic[key(d)]?"●":""}</span></button>`:html`<div key=${i}></div>`)}</div></div>
+      <div className="card p-4"><div className="flex justify-between text-sm font-medium"><span>${sk.slice(5).replace("-","月")}日</span><span>${ds?"-"+money(ds)+" · "+short(mins(ds,u)):""}</span></div><div className="div">${dl.length?dl.map(Row):html`<div className="text-center sub py-6 text-sm">这一天没有记录</div>`}</div></div></div>`};
+
+  const home=()=>{
+    const Tm=txns.filter(t=>t.owner===view&&inR(t.date,"month",anchor)),Vm=Tm.filter(t=>!hide(t)),D={Tm},e=Vm.filter(t=>t.type==="exp").reduce((s,t)=>s+t.amt,0),i=Vm.filter(t=>t.type==="inc").reduce((s,t)=>s+t.amt,0),b=i-e,pr=u.budget>0?e/u.budget:0,hid=Tm.length-Vm.length;
+    const cb=u.catBud||{},cbK=Object.keys(cb).filter(c=>cb[c]>0),spentC={};Vm.filter(t=>t.type==="exp").forEach(t=>{spentC[t.cat]=(spentC[t.cat]||0)+t.amt});
+    const days={};Tm.slice().sort((a,b2)=>b2.date.localeCompare(a.date)).forEach(t=>{(days[t.date.slice(0,10)]=days[t.date.slice(0,10)]||[]).push(t)});
+    return html`<div className="px-4 pt-5 space-y-4" style=${{paddingBottom:"9rem"}}>
+      <div className="flex items-center justify-between"><div className="text-xl font-semibold">${u2.dn?u2.dn+" 的账本":"我的小账本"}</div>
+        <div className="flex gap-2"><button className="ico" style=${{width:"38px",height:"38px"}} onClick=${()=>{setSelMode(false);go("/search")}} aria-label="搜索"><${Ic} n="Search" s=${18}/></button><button className="ico" style=${{width:"38px",height:"38px"}} onClick=${()=>setCal(!calMode)} aria-label="切换列表和日历"><${Ic} n=${calMode?"List":"CalendarDays"} s=${18}/></button>${canEdit?html`<button className=${"ico "+(selMode?"sel":"")} style=${{width:"38px",height:"38px"}} onClick=${()=>{setSelMode(!selMode);setPicked({});setCfm(false)}} aria-label="多选删除"><${Ic} n="CheckSquare" s=${18}/></button>`:null}</div></div>
+      ${!canEdit?html`<div className="chip bg-tint">只读：${u.name} 的账本，可以点赞和留言</div>`:null}
+      ${!u2.salary?html`<button className="card p-3 text-xs text-left w-full" onClick=${()=>go("/me/salary")}>先填写你的月薪，工时换算才会准确 ›</button>`:null}
+      ${MonthNav("month")}
+      <div className="card p-5"><div className="flex items-center justify-between"><span className="text-sm sub">本月结余</span>${hid?html`<span className="text-xs sub">🎁 ${hid} 笔神秘支出未计入</span>`:null}</div>
+        <div className=${"text-4xl font-semibold mt-1 "+(b<0?"exp":"")}>${b<0?"-":""}${money(Math.abs(b))}</div>
+        <div className="grid grid-cols-2 gap-3 mt-4"><div className="rounded-2xl p-3 bg-tint"><div className="text-xs sub">收入</div><div className="text-lg font-semibold inc">${money(i)}</div></div><div className="rounded-2xl p-3 bg-sand"><div className="text-xs sub">支出</div><div className="text-lg font-semibold exp">${money(e)}</div></div></div>
+        ${u.budget>0?html`<div className="mt-4"><div className="flex justify-between text-xs sub"><span>预算 ${money(u.budget)}</span><span>${pr>=1?"超支 "+money(e-u.budget):"剩余 "+money(u.budget-e)}</span></div><div className="h-2 rounded-full mt-1 overflow-hidden" style=${{background:"var(--field)"}}><div className="h-full rounded-full" style=${{width:Math.min(100,pr*100)+"%",background:pr>=1?"var(--exp)":pr>=.8?"#C9A24B":"var(--acc)"}}></div></div></div>`:null}
+        <div className="text-xs sub mt-3 flex items-center gap-1"><${Ic} n="Clock" s=${12}/> 本月支出 ≈ ${long(mins(e,u),u)} 的工作时间</div><button className="mt-3 text-sm" style=${{color:"var(--acc)"}} onClick=${()=>go("/report")}>查看本月总结 ›</button></div>
+      ${cbK.length?html`<div className="card p-4 space-y-3"><div className="text-sm font-medium">分类预算</div>${cbK.map(c=>{const sp=spentC[c]||0,r=sp/cb[c];return html`<div key=${c}><div className="flex justify-between text-xs"><span>${c}</span><span className="sub">${money(sp)} / ${money(cb[c])}</span></div><div className="h-2 rounded-full mt-1 overflow-hidden" style=${{background:"var(--field)"}}><div className="h-full rounded-full" style=${{width:Math.min(100,r*100)+"%",background:r>=1?"var(--exp)":r>=.8?"#C9A24B":"var(--acc)"}}></div></div></div>`})}</div>`:null}
+      ${calMode?cal(D):html`<div className="card px-4 py-1">${Object.keys(days).length?Object.keys(days).map(k=>{const dt=new Date(k+"T00:00"),ds=days[k].filter(t=>!hide(t)&&t.type==="exp").reduce((s,t)=>s+t.amt,0);return html`<div key=${k}><div className="flex justify-between text-xs sub pt-3 pb-1"><span>${dt.getMonth()+1}月${dt.getDate()}日 周${"日一二三四五六"[dt.getDay()]}</span><span>${selMode&&canEdit?html`<button className="mr-2" style=${{color:"var(--acc)"}} onClick=${()=>pickDay(days[k])}>选这天</button>`:null}${ds?"-"+money(ds):""}</span></div><div className="div">${days[k].map(Row)}</div></div>`}):html`<div className="text-center sub py-10 text-sm">这个月还没有记录<br/>点下面的 ＋ 记第一笔</div>`}</div>`}</div>`};
+
+  const stats=()=>{
+    const Ts=txns.filter(t=>t.owner===view&&inR(t.date,period,anchor)&&!hide(t)),Es=Ts.filter(t=>t.type==="exp");
+    const nb=period==="year"?12:period==="month"?new Date(anchor.getFullYear(),anchor.getMonth()+1,0).getDate():7;
+    const idx=d=>period==="year"?d.getMonth():period==="month"?d.getDate()-1:(d.getDay()+6)%7;
+    const bars=Array(nb).fill(0);Es.forEach(t=>{bars[idx(new Date(t.date))]+=val(t)});const mx=Math.max(...bars,0.0001);
+    const cs={},as={};Es.forEach(t=>{cs[t.cat]=(cs[t.cat]||0)+val(t);as[t.acct]=(as[t.acct]||0)+val(t)});
+    const tot=Object.values(cs).reduce((a,b)=>a+b,0)||1,ck=Object.keys(cs).sort((a,b)=>cs[b]-cs[a]);let off=0;
+    return html`<div className="px-4 pt-6 space-y-4" style=${{paddingBottom:"9rem"}}><div className="flex items-center justify-between"><div className="text-xl font-semibold">统计</div><div className="seg" style=${{width:"9rem"}}>${[["rm","RM"],["hr","工时"]].map(([k,t])=>html`<button key=${k} className=${mode===k?"on":""} onClick=${()=>setMode(k)}>${t}</button>`)}</div></div>
+      <div className="seg">${[["week","周"],["month","月"],["year","年"]].map(([k,t])=>html`<button key=${k} className=${period===k?"on":""} onClick=${()=>setPeriod(k)}>${t}</button>`)}</div>
+      ${MonthNav(period)}
+      <div className="card p-4"><div className="text-sm sub">${u.name} 总支出</div><div className="text-3xl font-semibold">${ck.length?fv(tot):fv(0)}</div>
+        <div className="flex items-end gap-[3px] mt-4" style=${{height:"8rem"}}>${bars.map((b,i)=>html`<div key=${i} className="flex-1 rounded-t" title=${fv(b)} style=${{background:"var(--acc)",height:Math.max(b/mx*100,b?4:1)+"%",opacity:b?1:.2}}></div>`)}</div></div>
+      <div className="card p-4"><div className="font-medium mb-3">类别占比</div>${ck.length?html`<div className="flex items-center gap-4"><div className="relative shrink-0" style=${{width:"9rem",height:"9rem"}}><svg viewBox="0 0 36 36" className="w-full h-full" style=${{transform:"rotate(-90deg)"}}><circle cx="18" cy="18" r="15.9155" fill="none" stroke="var(--field)" strokeWidth="4"/>${ck.map((k,i)=>{const p=cs[k]/tot*100,o=off;off+=p;return html`<circle key=${k} cx="18" cy="18" r="15.9155" fill="none" stroke=${PAL[i%PAL.length]} strokeWidth="4" strokeDasharray=${p+" "+(100-p)} strokeDashoffset=${-o}/>`})}</svg></div>
+        <div className="flex-1 min-w-0 space-y-1.5">${ck.slice(0,5).map((k,i)=>html`<div key=${k} className="flex items-center gap-2 text-xs"><span className="w-2.5 h-2.5 rounded-full shrink-0" style=${{background:PAL[i%PAL.length]}}></span><span className="flex-1 truncate">${k}</span><span className="sub">${Math.round(cs[k]/tot*100)}%</span></div>`)}</div></div>
+        <div className="div mt-3">${ck.map((k,i)=>html`<div key=${k} className="flex items-center gap-3 py-2.5 text-sm"><span className="ico" style=${{width:"34px",height:"34px"}}><${Ic} n=${(CAT[k]||CAT.未分类)[0]} s=${16}/></span><span className="flex-1">${k}</span><b>${fv(cs[k])}</b>${mode==="rm"?html`<span className="text-xs sub w-16 text-right">${short(mins(cs[k],u))}</span>`:null}</div>`)}</div>`:html`<div className="sub text-sm text-center py-6">这段时间没有支出</div>`}</div>
+      <div className="card p-4"><div className="font-medium mb-3">各付款方式</div>${Object.keys(as).length?Object.keys(as).sort((a,b)=>as[b]-as[a]).map(k=>html`<div key=${k} className="mb-3"><div className="flex justify-between text-sm"><span>${k}</span><span>${fv(as[k])} · ${Math.round(as[k]/tot*100)}%</span></div><div className="h-2 rounded-full mt-1" style=${{background:"var(--field)"}}><div className="h-full rounded-full" style=${{background:"var(--acc)",width:as[k]/tot*100+"%"}}></div></div></div>`):html`<div className="sub text-sm text-center py-4">暂无</div>`}</div></div>`};
+
+  const accounts=()=>html`<div className="px-4 pt-6 space-y-4" style=${{paddingBottom:"9rem"}}><div className="text-xl font-semibold">账户</div>
+    <div className="card p-5"><div className="text-xs sub">总资产（${u.name}）</div><div className="text-3xl font-semibold">${money(shown.reduce((s,a)=>s+bal(view,a),0))}</div></div>
+    <div className="card px-4 div">${shown.map(a=>html`<button key=${a} onClick=${()=>go("/accounts/"+encodeURIComponent(a))} className="w-full flex items-center gap-3 py-3.5 text-left"><span className="ico"><${Ic} n=${AI(a)} s=${18}/></span><span className="flex-1">${a}</span><b>${money(bal(view,a))}</b><span className="sub"><${Ic} n="ChevronRight" s=${16}/></span></button>`)}</div>
+    ${canEdit&&rest.length?html`<div><${Pick} label="＋ 添加账户（ShopeePay、UOB、OCBC…）" value="" onChange=${v=>v&&setUm(me,{myAcc:[...mine,v],hideAcc:hidAcc.filter(x=>x!==v)})}><option value="">选择…</option>${rest.map(a=>html`<option key=${a}>${a}</option>`)}<//></div>`:null}
+    <div className="text-sm sub pt-2">工具</div><div className="card px-4 div"><${Lr} ic="Receipt" t="分账" s="和朋友吃饭，算每个人要付多少" on=${()=>go("/split")}/><${Lr} ic="ArrowLeftRight" t="账户互转" s="转账不计入消费" on=${()=>go("/add/tr")}/><${Lr} ic="Calculator" t="买前工时计算器" s="这个东西值不值得买" on=${()=>go("/accounts/calc")}/><${Lr} ic="PiggyBank" t="存钱目标" s="给自己定一个存钱目标" on=${()=>go("/goals")}/></div></div>`;
+  const acctPage=a=>{const sp=txns.filter(t=>t.owner===view&&t.type==="exp"&&t.acct===a&&inR(t.date,"month",anchor)&&!hide(t)).reduce((s,t)=>s+t.amt,0),list=txns.filter(t=>t.owner===view&&(t.acct===a||t.to===a)&&!hide(t)).sort((x,y)=>y.date.localeCompare(x.date)).slice(0,10);
+    return html`<${Page} title=${a} onBack=${back}><div className="card p-6 text-center"><div className="text-xs sub">当前余额</div><div className="text-4xl font-semibold">${money(bal(view,a))}</div><div className="text-xs sub mt-1">本月支出 ${money(sp)}</div></div>
+      ${canEdit?html`<div className="card p-4"><label className="block text-sm"><span className="sub">期初余额（开始记账时账户里有多少钱）</span><input type="number" key=${a+(u.bal[a]||0)} defaultValue=${u.bal[a]||0} onBlur=${e=>setU(me,"bal",{...u.bal,[a]:parseFloat(e.target.value)||0})} className="inp mt-2"/></label></div>`:null}
+      <div className="text-sm sub">最近记录</div><div className="card px-4 div">${list.length?list.map(Row):html`<div className="py-6 text-center text-sm sub">还没有记录</div>`}</div>
+      ${canEdit?html`<button className="btn alt" onClick=${()=>{setUm(me,{myAcc:mine.filter(x=>x!==a),hideAcc:[...hidAcc,a]});back()}}>从列表移除这个账户</button>`:null}<//>`};
+  const calcPage=()=>{const p=parseFloat(price)||0;return html`<${Page} title="买前工时计算器" onBack=${back}><div className="card p-4 space-y-3"><div className="text-sm sub">按 ${u2.name} 的时薪计算</div><input type="number" inputMode="decimal" className="inp" placeholder="输入商品价格 RM" value=${price} onChange=${e=>setPrice(e.target.value)}/>${p>0?html`<div className="text-center py-3"><div className="text-3xl font-semibold" style=${{color:"var(--acc)"}}>${long(mins(p,u2),u2)}</div><div className="text-sm sub mt-1">≈ ${short(mins(p,u2))}${u2.salary>0?" · 占月薪 "+(p/u2.salary*100).toFixed(1)+"%":""}</div><div className="text-sm mt-2">值得吗？</div></div>`:null}</div><//>`};
+  const NF=(l2,key)=>html`<label className="block"><span className="text-xs sub">${l2}</span><input type="number" key=${key+u2[key]} defaultValue=${u2[key]} onBlur=${e=>setU(me,key,parseFloat(e.target.value)||0)} className="inp mt-1"/></label>`;
+  const mePage=sub=>{
+    const r=rate(u2);
+    if(sub==="name")return html`<${Page} title="个人名称" onBack=${back}><div className="card p-4 space-y-2"><div className="text-xs sub">首页会显示这个名字</div><input type="text" key=${"dn"+(u2.dn||"")} defaultValue=${u2.dn||""} onBlur=${e=>setU(me,"dn",e.target.value.trim().slice(0,20))} className="inp" placeholder="比如：Xinyi"/></div><//>`;
+    if(sub==="salary")return html`<${Page} title="薪资与时薪" onBack=${back}>
+      <div className="card p-4 space-y-4">${NF("月薪 (RM)","salary")}${NF("每月几号发薪","payday")}<label className="flex items-center gap-3 text-sm"><input type="checkbox" checked=${u2.autoSal!==false} onChange=${e=>setU(me,"autoSal",e.target.checked)}/> 到发薪日自动记一笔薪水收入</label>
+        <div><div className="text-xs sub mb-1">薪水进哪个账户</div><${Pick} label=${u2.salAcct||"Maybank"} value=${u2.salAcct||"Maybank"} onChange=${v=>setU(me,"salAcct",v)}>${accOpts()}<//></div>
+        <div className="text-xs sub">${new Date().getDate()>=(u2.payday||25)?"这个月的发薪日已过，会自动出现在首页收入。":"这个月还没到发薪日，到那天会自动出现在首页收入。"}</div></div>
+      <div className="card p-4 space-y-4"><div className="grid grid-cols-2 gap-3">${NF("每周工作天数","days")}${NF("每日工作小时","hours")}</div><label className="flex items-center gap-3 text-sm"><input type="checkbox" checked=${u2.deduct} onChange=${e=>setU(me,"deduct",e.target.checked)}/> 扣除固定开销，算真实可支配时薪</label></div>
+      <div className="card p-5 text-center"><div className="text-3xl font-semibold">${money(r.h)}<span className="text-sm sub font-normal"> / 小时</span></div><div className="text-sm sub">每分钟价值 ${money(r.m)}</div></div><//>`;
+    if(sub==="catbud")return cats2();
+    if(sub==="export")return html`<${Page} title="导出与备份" onBack=${back}><div className="card p-5 text-sm space-y-2"><div>你的账本只保存在这台设备的浏览器里，没有云端备份。</div><div className="sub">如果清除浏览器数据、换手机或换浏览器，账本会消失。建议每个月备份一次，把备份文件存在安全的地方。</div></div><button className="btn" onClick=${exportJson}>备份账本（JSON 文件）</button><label className="btn alt cursor-pointer">还原备份<input type="file" accept=".json,application/json" hidden onChange=${importJson}/></label><div className="text-xs sub text-center">还原会覆盖这台设备上现有的账目。换手机时：旧手机先备份，新手机再还原。</div><button className="btn alt" onClick=${()=>exportCsv("me")}>导出账单（CSV，可用 Excel 打开）</button><//>`;
+    if(sub==="fixed")return html`<${FixedPage} w=${u2} k=${me} me=${me} setUm=${setUm} onRm=${rmFx} back=${back}/>`;
+    if(sub==="budget")return html`<${Page} title="每月预算" onBack=${back}><div className="card p-4 space-y-3">${NF("每月预算 (RM)","budget")}<div className="text-xs sub">首页会用进度条显示用了多少。进度条在 80% 变黄，超支变红。</div></div><//>`;
+    if(sub==="newcat")return html`<${Page} title="新类别" onBack=${back}><${NewCatForm} taken=${[...expCats,...INCC]} onAdd=${(v,ic)=>{addCat(v,ic);back()}}/><//>`;
+    if(sub==="cats")return html`<${Page} title="类别管理" onBack=${back}><div className="card px-4 div">${expCats.map(c=>html`<div key=${c} className="flex items-center gap-3 py-3"><span className="ico"><${Ic} n=${(CAT[c]||CAT.未分类)[0]} s=${18}/></span><span className="flex-1">${c}</span><button className="sub" onClick=${()=>delCat(c)} aria-label="删除"><${Ic} n="Trash2" s=${16}/></button></div>`)}</div><button className="btn" onClick=${()=>go("/me/newcat")}>＋ 新类别</button><div className="text-xs sub text-center">删掉类别只是不再出现在选择里，已经记的账不受影响。</div><//>`;
+    return html`<div className="px-4 pt-6 space-y-4" style=${{paddingBottom:"9rem"}}><div className="text-xl font-semibold">我的</div>
+      <div className="card p-5 flex items-center gap-4"><span className="ico" style=${{width:"56px",height:"56px",borderRadius:"20px",fontSize:"1.3rem"}}><b>${(nm(me)||"我").slice(0,1)}</b></span><div className="flex-1"><div className="font-semibold">${u2.dn||"还没设置名称"}</div><div className="text-xs sub">时薪 ${money(r.h)} / 小时</div></div></div>
+      <div className="card px-4 div"><${Lr} ic="User" t="个人名称" r=${u2.dn||"未设置"} on=${()=>go("/me/name")}/><${Lr} ic="Briefcase" t="薪资与时薪" r=${u2.salary?money(u2.salary):"未设置"} on=${()=>go("/me/salary")}/><${Lr} ic="Repeat" t="每月固定开销" r=${money(fixedOf(u2))} on=${()=>go("/me/fixed")}/><${Lr} ic="Target" t="每月预算" r=${u2.budget?money(u2.budget):"未设置"} on=${()=>go("/me/budget")}/><${Lr} ic="Tag" t="类别管理" r=${expCats.length+" 个"} on=${()=>go("/me/cats")}/><${Lr} ic="PieChart" t="分类预算" on=${()=>go("/me/catbud")}/></div>
+      <div className="card px-4 div"><${Lr} ic="Download" t="导出与备份" s="备份账本、换手机时还原、导出 Excel" on=${()=>go("/me/export")}/></div>
+      <div className="text-xs sub text-center px-6">数据只保存在这台设备的浏览器里，谁打开自己的页面都是自己的账本，请定期备份。</div></div>`};
+
+  const sumE=l=>l.filter(t=>t.type==="exp").reduce((s,t)=>s+t.amt,0);
+  const searchPage=()=>{
+    const ql=q.trim().toLowerCase(),allCats=[...new Set([...expCats,...INCC,...txns.filter(t=>t.owner===view).map(t=>t.cat)])].filter(Boolean);
+    const list=txns.filter(t=>t.owner===view&&!hide(t)&&(fRange==="all"||inR(t.date,fRange,anchor))&&(!fType||t.type===fType)&&(!fCat||t.cat===fCat)&&(!fAcc||t.acct===fAcc||t.to===fAcc)&&(!ql||[t.mer,t.note,t.cat,t.acct].some(x=>(x||"").toLowerCase().includes(ql)))).sort((a,b)=>b.date.localeCompare(a.date));
+    const inc=list.filter(t=>t.type==="inc").reduce((s,t)=>s+t.amt,0);
+    return html`<${Page} title="搜索" onBack=${back}>
+      <input autoFocus className="inp" placeholder="搜索商户、备注、类别…" value=${q} onChange=${e=>setQ(e.target.value)}/>
+      <div className="flex flex-wrap gap-2"><${Pick} label=${fRange==="all"?"全部时间":fRange==="month"?lab(anchor,"month"):anchor.getFullYear()+" 年"} value=${fRange} onChange=${setFRange}><option value="all">全部时间</option><option value="month">${lab(anchor,"month")}</option><option value="year">${anchor.getFullYear()} 年</option><//>
+        <${Pick} label=${fType==="exp"?"支出":fType==="inc"?"收入":fType==="tr"?"转账":"全部类型"} value=${fType} onChange=${setFType}><option value="">全部类型</option><option value="exp">支出</option><option value="inc">收入</option><option value="tr">转账</option><//>
+        <${Pick} label=${fCat||"全部类别"} value=${fCat} onChange=${setFCat}><option value="">全部类别</option>${allCats.map(c=>html`<option key=${c}>${c}</option>`)}<//>
+        <${Pick} label=${fAcc||"全部账户"} value=${fAcc} onChange=${setFAcc}><option value="">全部账户</option>${ACC.map(c=>html`<option key=${c}>${c}</option>`)}<//></div>
+      <div className="text-xs sub">共 ${list.length} 笔 · 支出 ${money(sumE(list))} · 收入 ${money(inc)}</div>
+      <div className="card px-4 div">${list.length?list.slice(0,100).map(Row):html`<div className="py-8 text-center text-sm sub">没有找到</div>`}</div>${list.length>100?html`<div className="text-xs sub text-center">只显示最新的 100 笔，请缩小范围</div>`:null}<//>`};
+  const exportCsv=who=>{const rows=txns.filter(t=>(who==="all"||t.owner===me)&&!(t.surprise&&t.owner!==me)).sort((a,b)=>a.date.localeCompare(b.date)),esc=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"';
+    const head=["日期","时间","类型","类别","名称","金额(RM)","外币","账户","转入账户","备注","记账人"],body=rows.map(t=>[t.date.slice(0,10),t.date.slice(11,16),t.type==="exp"?"支出":t.type==="inc"?"收入":"转账",t.cat,t.mer,t.amt.toFixed(2),t.fc?t.fc+" "+(+t.fa).toFixed(2):"",t.acct,t.to||"",t.note||"",nm(t.owner)]);
+    const csv="\ufeff"+[head,...body].map(r=>r.map(esc).join(",")).join("\r\n"),a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download="小账本-"+iso(new Date()).slice(0,10)+".csv";document.body.appendChild(a);a.click();a.remove();setMsg("已导出 "+rows.length+" 笔，请在下载里找")};
+  const exportJson=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([LOCAL.dump()],{type:"application/json"}));a.download="小账本备份-"+iso(new Date()).slice(0,10)+".json";document.body.appendChild(a);a.click();a.remove();setMsg("已生成备份文件，请保存好")};
+  const importJson=ev=>{const f=ev.target.files[0];ev.target.value="";if(!f)return;const r=new FileReader();r.onload=()=>{let o=null;try{o=JSON.parse(r.result)}catch(e){}if(!o||!o.data||typeof o.data.txns!=="object"){setMsg("这个文件不是有效的备份");return}if(!window.confirm("还原会覆盖这台设备上现有的所有账目，确定吗？"))return;try{LOCAL.restore(o.data);setMsg("已还原备份")}catch(e){setMsg(e.message)}};r.readAsText(f)};
+  const reportPage=()=>{
+    const mk=a=>txns.filter(t=>t.owner===view&&inR(t.date,"month",a)&&!hide(t)&&t.type!=="tr"),cur=mk(anchor),prv=mk(shiftA(anchor,"month",-1));
+    const ce=sumE(cur),pe=sumE(prv),ci=cur.filter(t=>t.type==="inc").reduce((s,t)=>s+t.amt,0),cs={};cur.filter(t=>t.type==="exp").forEach(t=>{cs[t.cat]=(cs[t.cat]||0)+t.amt});
+    const top=Object.keys(cs).sort((a,b)=>cs[b]-cs[a]).slice(0,3),big=cur.filter(t=>t.type==="exp").sort((a,b)=>b.amt-a.amt)[0],now=new Date(),isNow=now.getFullYear()===anchor.getFullYear()&&now.getMonth()===anchor.getMonth(),days=isNow?now.getDate():new Date(anchor.getFullYear(),anchor.getMonth()+1,0).getDate(),diff=ce-pe;
+    return html`<${Page} title="月度总结" onBack=${back}>${MonthNav("month")}
+      ${!cur.length?html`<div className="card p-8 text-center sub text-sm">这个月还没有记录</div>`:html`
+      <div className="card p-5"><div className="text-xs sub">${u.name} 本月支出</div><div className="text-3xl font-semibold exp">${money(ce)}</div><div className="text-sm mt-2">${pe>0?(diff>0?"比上个月多花了 ":diff<0?"比上个月少花了 ":"和上个月一样")+(diff!==0?money(Math.abs(diff))+"（"+Math.round(Math.abs(diff)/pe*100)+"%）":""):"上个月没有记录可以比较"}</div></div>
+      <div className="card p-5 space-y-3 text-sm"><div className="flex justify-between"><span className="sub">收入</span><b className="inc">${money(ci)}</b></div><div className="flex justify-between"><span className="sub">结余</span><b>${ci-ce<0?"-":""}${money(Math.abs(ci-ce))}</b></div>${ci>0?html`<div className="flex justify-between"><span className="sub">存下的比例</span><b>${Math.round((ci-ce)/ci*100)}%</b></div>`:null}<div className="flex justify-between"><span className="sub">平均每天花</span><b>${money(ce/days)}</b></div><div className="flex justify-between"><span className="sub">相当于工作</span><b>${long(mins(ce,u),u)}</b></div></div>
+      ${top.length?html`<div className="card p-5"><div className="text-sm font-medium mb-3">花得最多的类别</div>${top.map((c,i)=>html`<div key=${c} className="flex items-center gap-3 py-2"><span className="ico"><${Ic} n=${(CAT[c]||CAT.未分类)[0]} s=${18}/></span><span className="flex-1">${c}</span><b>${money(cs[c])}</b><span className="text-xs sub w-10 text-right">${Math.round(cs[c]/ce*100)}%</span></div>`)}</div>`:null}
+      ${big?html`<div className="card p-5"><div className="text-xs sub">最大的一笔</div><div className="font-medium mt-1">${big.mer}</div><div className="text-sm sub">${big.date.slice(0,10)} · ${big.cat}</div><div className="text-2xl font-semibold mt-1">${money(big.amt)}</div></div>`:null}`}<//>`};
+  const goalsPage=()=>html`<${Page} title="存钱目标" onBack=${back}>${goals.length?goals.map(g=>{const sv=(g.dep||[]).reduce((s,d)=>s+d.amt,0),p=g.target>0?Math.min(100,sv/g.target*100):0;return html`<button key=${g.id} onClick=${()=>go("/goals/"+g.id)} className="card p-4 w-full text-left block"><div className="flex justify-between"><b>${g.n}</b><span className="text-sm sub">${Math.round(p)}%</span></div><div className="h-2 rounded-full mt-2" style=${{background:"var(--field)"}}><div className="h-full rounded-full" style=${{background:"var(--acc)",width:p+"%"}}></div></div><div className="text-xs sub mt-2">${money(sv)} / ${money(g.target)}</div></button>`}):html`<div className="card p-6 text-center sub text-sm">还没有存钱目标<br/>比如：旅行基金</div>`}
+    <div className="card p-4 space-y-3"><div className="text-sm font-medium">新目标</div><input className="inp" placeholder="名称，如：旅行基金" value=${gn} onChange=${e=>setGn(e.target.value)}/><input type="number" inputMode="decimal" className="inp" placeholder="目标金额 RM" value=${gt} onChange=${e=>setGt(e.target.value)}/><button className="btn" onClick=${()=>{const t=parseFloat(gt);if(gn.trim()&&t>0){put("goals/g"+Date.now().toString(36),{owner:me,n:gn.trim().slice(0,20),target:t,dep:[],ts:Date.now()});setGn("");setGt("")}}}>添加目标</button></div><div className="text-xs sub text-center">这里只是记录存钱进度，不会记进账本。</div><//>`;
+  const goalPage=id=>{const g=goals.find(x=>x.id===id);if(!g)return html`<${Page} title="存钱目标" onBack=${back}><div className="sub text-center py-16">找不到这个目标</div><//>`;
+    const dep=g.dep||[],sv=dep.reduce((s,d)=>s+d.amt,0),p=g.target>0?Math.min(100,sv/g.target*100):0,{id:_i,...rest}=g;
+    return html`<${Page} title=${g.n} onBack=${back}><div className="card p-6 text-center"><div className="text-xs sub">已存</div><div className="text-4xl font-semibold">${money(sv)}</div><div className="h-2 rounded-full mt-4" style=${{background:"var(--field)"}}><div className="h-full rounded-full" style=${{background:"var(--acc)",width:p+"%"}}></div></div><div className="text-xs sub mt-2">目标 ${money(g.target)} · 还差 ${money(Math.max(0,g.target-sv))}</div></div>
+      <div className="card p-4 space-y-3"><div className="text-sm font-medium">存入</div><input type="number" inputMode="decimal" className="inp" placeholder="金额 RM（填负数代表取出）" value=${dAmt} onChange=${e=>setDAmt(e.target.value)}/><button className="btn" onClick=${()=>{const a=parseFloat(dAmt);if(a&&a!==0){put("goals/"+id,{...rest,dep:[...dep,{by:me,amt:a,date:iso(new Date()).slice(0,10)}]});setDAmt("")}}}>存入</button></div>
+      <div className="card px-4 div">${dep.length?dep.slice().reverse().map((d,i)=>html`<div key=${i} className="flex justify-between py-3 text-sm"><span>${d.date} · ${(users[d.by]||{name:"?"}).name}</span><b className=${d.amt<0?"exp":"inc"}>${d.amt<0?"-":"+"}${money(Math.abs(d.amt))}</b></div>`):html`<div className="py-6 text-center text-sm sub">还没有存入记录</div>`}</div>
+      ${g.owner===me?html`<button className="btn alt" style=${{color:"var(--exp)"}} onClick=${()=>cfm?(DB&&DB.doc("goals/"+id).delete(),setCfm(false),go("/goals",true)):(setCfm(true),setTimeout(()=>setCfm(false),4000))}>${cfm?"再点一次确认删除":"删除这个目标"}</button>`:null}<//>`};
+  const cats2=()=>html`<${Page} title="分类预算" onBack=${back}><div className="card p-4 space-y-4"><div className="text-xs sub">给想控制的类别设每月上限，0 或留空就是不设。首页会显示用了多少。</div>${expCats.map(c=>html`<label key=${c} className="flex items-center gap-3"><span className="ico"><${Ic} n=${(CAT[c]||CAT.未分类)[0]} s=${18}/></span><span className="flex-1">${c}</span><input type="number" key=${c+((u2.catBud||{})[c]||0)} defaultValue=${(u2.catBud||{})[c]||""} placeholder="RM" onBlur=${e=>setUm(me,{catBud:{...(u2.catBud||{}),[c]:parseFloat(e.target.value)||0}})} className="inp" style=${{width:"7rem"}}/></label>`)}</div><//>`;
+
+  let content;
+  if(err)content=html`<div className="text-center sub py-24 px-6">读取不了本地数据，请检查浏览器有没有禁用存储（无痕模式不能用）</div>`;
+  else if(!me)content=html`<div className="text-center sub py-24">加载中…</div>`;
+  else if(!a0)content=home();
+  else if(a0==="stats")content=stats();
+  else if(a0==="search")content=searchPage();
+  else if(a0==="report")content=reportPage();
+  else if(a0==="goals")content=a1?goalPage(a1):goalsPage();
+  else if(a0==="welcome")content=html`<${Welcome} me=${me} u=${u2} setUm=${setUm} go=${go}/>`;
+  else if(a0==="accounts")content=a1==="calc"?calcPage():a1?acctPage(decodeURIComponent(a1)):accounts();
+  else if(a0==="me")content=mePage(a1);
+  else if(a0==="txn")content=html`<${TxnPage} t=${txns.find(t=>t.id===a1)} me=${me} users=${users} onBack=${back} onUpdate=${upd} onEdit=${t=>go("/edit/"+t.id)} onDelete=${id=>{if(DB)DB.doc("txns/"+id).delete().catch(()=>setMsg("删除失败，请重试"));go("/",true)}}/>`;
+  else if(a0==="add"||a0==="edit"){const ed=a0==="edit"?txns.find(t=>t.id===a1):null,sub=a0==="edit"?a2:(["more","multi","newcat"].includes(a1)?a1:"");
+    content=(a0==="edit"&&!ed)?home():html`<${AddPage} key=${a0==="edit"?a1:"add"} me=${me} users=${users} cats=${expCats} edit=${ed} sub=${sub} base=${a0==="edit"?"/edit/"+a1:"/add"} go=${go} back=${back} startType=${a0==="add"&&a1==="tr"?"tr":undefined} onSave=${save} onSaveMany=${saveMany} onAddCat=${addCat} onDelCat=${delCat} onRate=${(c,r)=>setUm(me,{fxr:{...(users[me].fxr||{}),[c]:r}})}/>`}
+  else if(a0==="split")content=html`<${SplitPage} me=${me} cats=${expCats} onSave=${saveMany} back=${back}/>`;
+  else content=home();
+  const TABS=[["home","明细","Home","/"],["stats","统计","BarChart3","/stats"],["accounts","账户","Wallet","/accounts"],["me","我的","User","/me"]];
+  const showTabs=me&&!err&&(seg.length===0||(seg.length===1&&["stats","accounts","me"].includes(a0)));
+  const cur=a0||"home";
+  return html`<div className="min-h-screen">
+    <aside className="hidden lg:flex fixed inset-y-0 left-0 w-60 flex-col gap-1 p-5" style=${{borderRight:"1px solid var(--line)"}}>
+      <div className="text-lg font-semibold mb-4">🍵 我的小账本</div>
+      ${TABS.map(([k,t,i,p])=>html`<button key=${k} onClick=${()=>go(p,true)} className=${"flex items-center gap-3 px-3 py-2.5 rounded-2xl text-left "+(cur===k?"bg-tint":"sub")} style=${cur===k?{color:"var(--ink)",fontWeight:600}:{}}><${Ic} n=${i}/>${t}</button>`)}
+      <button onClick=${()=>go("/add")} className="btn mt-auto flex items-center justify-center gap-2"><${Ic} n="Plus"/> 记一笔</button></aside>
+    <main className="lg:pl-60"><div className="max-w-xl mx-auto">${content}</div></main>
+    ${msg?html`<div onClick=${()=>setMsg("")} className="fixed top-3 inset-x-3 z-[80] card p-3 text-sm text-center" style=${{color:"var(--exp)"}}>${msg}</div>`:null}
+    ${selMode&&!a0?html`<div className="fixed inset-x-0 z-50 px-4" style=${{bottom:"5.5rem"}}><div className="max-w-xl mx-auto card p-3 flex items-center gap-2 text-sm" style=${{boxShadow:"0 10px 40px -10px rgba(0,0,0,.3)"}}><span className="flex-1">已选 ${pickedIds.length} 笔</span><button className="chip" onClick=${()=>{const own=txns.filter(t=>t.owner===me&&inR(t.date,"month",anchor));const all=own.length&&own.every(t=>picked[t.id]);setPicked(all?{}:Object.fromEntries(own.map(t=>[t.id,true])))}}>全选本月</button><button className="chip" style=${{background:pickedIds.length?"var(--exp)":"var(--field)",color:"#fff"}} onClick=${delPicked}>${cfm?"再点一次确认":"删除"}</button></div></div>`:null}
+    ${showTabs?html`<nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 flex items-end justify-around px-2" style=${{height:"4.5rem",paddingBottom:"env(safe-area-inset-bottom,0px)",boxSizing:"content-box",background:"var(--card)",borderRadius:"24px 24px 0 0",boxShadow:"0 -8px 30px -20px rgba(60,80,40,.5)"}}>
+      ${[TABS[0],TABS[1],null,TABS[2],TABS[3]].map(tb=>tb?html`<button key=${tb[0]} onClick=${()=>go(tb[3],true)} className="flex-1 flex flex-col items-center gap-0.5 pb-3 text-[11px]" style=${{color:cur===tb[0]?"var(--acc)":"var(--sub)",fontWeight:cur===tb[0]?600:400}}><${Ic} n=${tb[2]} s=${22}/>${tb[1]}</button>`:html`<button key="fab" onClick=${()=>go("/add")} aria-label="记一笔" className="grid place-items-center" style=${{width:"3.6rem",height:"3.6rem",borderRadius:"50%",background:"var(--acc)",color:"var(--accfg)",marginBottom:"1.1rem",boxShadow:"0 10px 24px -8px var(--acc)"}}><${Ic} n="Plus" s=${28}/></button>`)}</nav>`:null}
+  </div>`}
+
+function Root(){return html`<${App}/>`}
+ReactDOM.createRoot(document.getElementById("root")).render(html`<${Root}/>`);
+</script>
+</body>
+</html>
